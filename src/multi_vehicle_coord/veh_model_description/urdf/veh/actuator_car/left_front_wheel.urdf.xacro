@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/commoncar_inertia.xacro"/>
+
+    <!-- ================================================================
+      左前轮 link + 转向节 joint
+      车轮位置由父级转向节(left_steering_link)的 origin 决定，
+      本 joint 的 origin 固定为 (0,0,0)。
+
+      ============= 可调参数一览（修改处用 ◆ 标记） =============
+      ◆ wheel_radius   = 车轮半径(m)，默认 0.08
+      ◆ wheel_width    = 车轮宽度/厚度(m)，默认 0.04
+      ◆ wheel_mass     = 车轮质量(kg)，默认 0.1
+      ◆ mu1/mu2        = 摩擦系数（Gazebo），默认 1.0
+      ◆ effort         = 关节最大力矩(Nm)，默认 100
+      ◆ velocity       = 关节最大角速度(rad/s)，默认 10
+    ================================================================ -->
+    <xacro:macro name="left_front_wheel_xacro">
+        <link name="front_left_wheel">
+            <visual>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>   <!-- ◆ wheel_width / wheel_radius -->
+                </geometry>
+                <material name="black">
+                    <color rgba="0.0 0.0 0.0 0.9"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>   <!-- ◆ 同上 -->
+                </geometry>
+            </collision>
+            <xacro:cylinder_inertia m="0.1" r="0.08" h="0.04" origin_rpy="${pi/2} 0 0"/>   <!-- ◆ wheel_mass / radius / width -->
+        </link>
+
+        <gazebo reference="front_left_wheel">
+            <material>Gazebo/Black</material>
+            <mu1>1.0</mu1>       <!-- ◆ 纵向摩擦系数 -->
+            <mu2>1.0</mu2>       <!-- ◆ 横向摩擦系数 -->
+            <kp>1e7</kp>         <!-- ◆ 接触刚度 -->
+            <kd>1.0</kd>         <!-- ◆ 接触阻尼 -->
+            <minDepth>0.001</minDepth>
+        </gazebo>
+
+        <joint name="front_left_joint" type="continuous">
+            <parent link="left_steering_link"/>
+            <child link="front_left_wheel"/>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <axis xyz="0 1 0"/>
+            <dynamics damping="0.01" friction="0.005"/>
+            <limit effort="100" velocity="10"/>   <!-- ◆ effort / velocity -->
+        </joint>
+    </xacro:macro>
+
+    <xacro:macro name="right_front_wheel_xacro">
+        <link name="front_right_wheel">
+            <visual>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>
+                </geometry>
+                <material name="black">
+                    <color rgba="0.0 0.0 0.0 0.9"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>
+                </geometry>
+            </collision>
+            <xacro:cylinder_inertia m="0.1" r="0.08" h="0.04" origin_rpy="${pi/2} 0 0"/>
+        </link>
+
+        <gazebo reference="front_right_wheel">
+            <material>Gazebo/Black</material>
+            <mu1>1.0</mu1>
+            <mu2>1.0</mu2>
+            <kp>1e7</kp>
+            <kd>1.0</kd>
+            <minDepth>0.001</minDepth>
+        </gazebo>
+
+        <joint name="front_right_joint" type="continuous">
+            <parent link="right_steering_link"/>
+            <child link="front_right_wheel"/>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <axis xyz="0 1 0"/>
+            <dynamics damping="0.01" friction="0.005"/>
+            <limit effort="100" velocity="10"/>
+        </joint>
+    </xacro:macro>
+
+    <!-- ================================================================
+      左后轮 link（非转向，直接挂 base_link）
+    ================================================================ -->
+    <xacro:macro name="left_rear_wheel_xacro" params="xyz">
+        <link name="rear_left_wheel">
+            <visual>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>
+                </geometry>
+                <material name="black">
+                    <color rgba="0.0 0.0 0.0 0.9"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>
+                </geometry>
+            </collision>
+            <xacro:cylinder_inertia m="0.1" r="0.08" h="0.04" origin_rpy="${pi/2} 0 0"/>
+        </link>
+
+        <gazebo reference="rear_left_wheel">
+            <material>Gazebo/Black</material>
+            <mu1>1.0</mu1>
+            <mu2>1.0</mu2>
+            <kp>1e7</kp>
+            <kd>1.0</kd>
+            <minDepth>0.001</minDepth>
+        </gazebo>
+
+        <!-- ◆ xyz: 后轮相对 base_link 的偏移，默认 "0 0.15 -0.08"
+             x=0(后轴), y=+轮距/2, z=-轮半径(使轮底与地面平齐) -->
+        <joint name="rear_left_joint" type="continuous">
+            <parent link="base_link"/>
+            <child link="rear_left_wheel"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+            <axis xyz="0 1 0"/>
+            <dynamics damping="0.01" friction="0.005"/>
+            <limit effort="100" velocity="10"/>
+        </joint>
+    </xacro:macro>
+
+    <!-- ================================================================
+      右后轮 link（非转向）
+    ================================================================ -->
+    <xacro:macro name="right_rear_wheel_xacro" params="xyz">
+        <link name="rear_right_wheel">
+            <visual>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>
+                </geometry>
+                <material name="black">
+                    <color rgba="0.0 0.0 0.0 0.9"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+                <geometry>
+                    <cylinder length="0.04" radius="0.08"/>
+                </geometry>
+            </collision>
+            <xacro:cylinder_inertia m="0.1" r="0.08" h="0.04" origin_rpy="${pi/2} 0 0"/>
+        </link>
+
+        <gazebo reference="rear_right_wheel">
+            <material>Gazebo/Black</material>
+            <mu1>1.0</mu1>
+            <mu2>1.0</mu2>
+            <kp>1e7</kp>
+            <kd>1.0</kd>
+            <minDepth>0.001</minDepth>
+        </gazebo>
+
+        <!-- ◆ xyz: 后轮相对 base_link 的偏移，默认 "0 -0.15 -0.08"
+             x=0(后轴), y=-轮距/2, z=-轮半径(使轮底与地面平齐) -->
+        <joint name="rear_right_joint" type="continuous">
+            <parent link="base_link"/>
+            <child link="rear_right_wheel"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+            <axis xyz="0 1 0"/>
+            <dynamics damping="0.01" friction="0.005"/>
+            <limit effort="100" velocity="10"/>
+        </joint>
+    </xacro:macro>
+</robot>

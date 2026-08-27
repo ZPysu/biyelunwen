@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/commoncar_inertia.xacro"/>
+
+    <!-- ================================================================
+      Camera 传感器 link 定义
+      安装位置：前挡风玻璃中央，光轴平行于地面，略向前倾
+      依据：模块一技术文档 §3.2 Camera 安装规范
+      含 camera_link + camera_optical_link（ROS 光学坐标系惯例：z前 x右 y下）
+      TODO: 相机安装位置、FOV 待定
+    ================================================================ -->
+    <xacro:macro name="camera_xacro" params="xyz">
+        <!-- ===== 相机本体 ===== -->
+        <link name="camera_link">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.02 0.10 0.02"/>
+                </geometry>
+                <material name="black">
+                    <color rgba="0.0 0.0 0.0 0.8"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.02 0.10 0.02"/>
+                </geometry>
+            </collision>
+            <xacro:box_inertia m="0.01" w="0.02" d="0.02" h="0.10"/>
+        </link>
+
+        <!-- ===== 光学坐标系: z前/x右/y下，需从 camera_link 旋转 -90°pitch -90°yaw ===== -->
+        <link name="camera_optical_link"/>
+
+        <joint name="camera_optical_joint" type="fixed">
+            <parent link="camera_link"/>
+            <child link="camera_optical_link"/>
+            <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+        </joint>
+
+        <gazebo reference="camera_link">
+            <material>Gazebo/Black</material>
+        </gazebo>
+
+        <joint name="base_to_camera" type="fixed">
+            <origin xyz="${xyz}"/>
+            <parent link="base_link"/>
+            <child link="camera_link"/>
+        </joint>
+    </xacro:macro>
+</robot>

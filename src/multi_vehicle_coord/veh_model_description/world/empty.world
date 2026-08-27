@@ -1,0 +1,47 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="thesis_world">
+    <!-- 北京 WGS84 参考原点；GPS 传感器以此输出经纬度 -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <latitude_deg>39.9088</latitude_deg>
+      <longitude_deg>116.3975</longitude_deg>
+      <elevation>0.0</elevation>
+      <heading_deg>180.0</heading_deg>
+    </spherical_coordinates>
+
+    <!-- ================================================================
+      论文仿真世界 — 初始空场景
+      TODO: 后期替换为：
+      - 光伏电站场景（来自 akm_ws solar_plant.world）
+      - 或自定义园区仿真场景
+      包含: 地面平面 + 默认光照 + 重力
+    ================================================================ -->
+
+    <include>
+      <uri>model://sun</uri>
+    </include>
+
+    <include>
+      <uri>model://ground_plane</uri>
+    </include>
+
+    <!-- 重力: -9.81 m/s² -->
+    <gravity>0 0 -9.81</gravity>
+
+    <!-- 物理参数 -->
+    <physics type="ode">
+      <real_time_update_rate>1000</real_time_update_rate>
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+
+    <!-- GUI 配置 -->
+    <gui fullscreen='0'>
+      <camera name='user_camera'>
+        <pose>5 -5 3 0 0.4 2.3</pose>
+        <view_controller>orbit</view_controller>
+      </camera>
+    </gui>
+  </world>
+</sdf>

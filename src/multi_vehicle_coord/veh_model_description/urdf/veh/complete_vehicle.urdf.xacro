@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="thesis_vehicle">
+    <xacro:arg name="gps_noise_stddev" default="2.0"/>
+    <xacro:arg name="steering_pid_p" default="5.0"/>
+    <xacro:arg name="steering_pid_d" default="0.10"/>
+    <xacro:arg name="linear_velocity_pid_p" default="5.0"/>
+    <xacro:arg name="linear_velocity_pid_d" default="0.20"/>
+
+    <!-- ================================================================
+      complete_vehicle.urdf.xacro — 论文车辆主组装文件
+      参考：akm_ws complete_vehicle.urdf.xacro
+      TF 树：map → odom → base_footprint → base_link(后轴中心)
+                                          ├── imu_link
+                                          ├── lidar_support_link → lidar_link
+                                          ├── camera_link → camera_optical_link
+                                          ├── gps_link
+                                          ├── chassis_link
+                                          ├── left_steering_link → front_left_wheel
+                                          ├── right_steering_link → front_right_wheel
+                                          ├── rear_left_wheel
+                                          └── rear_right_wheel
+      依据：模块一技术文档 §3「位置信息选取原则」+ §4「TF树」
+
+      ╔════════════════════════════════════════════════════════════════╗
+      ║                  车辆可调参数一览                              ║
+      ║  所有可调参数在源文件中用 ◆ 符号标记，方便全文搜索定位          ║
+      ╠════════════════════════════════════════════════════════════════╣
+      ║  一、车身 (basecar.urdf.xacro + 下方 base_xacro 调用)        ║
+      ║  ◆ length=0.6    车身长(m)                                    ║
+      ║  ◆ width=0.3     车身宽(m)                                    ║
+      ║  ◆ height=0.12   车身高(m)                                    ║
+      ║  ◆ mass=2        整车质量(kg)                                 ║
+      ║  ◆ base_z=0.16   后轴离地高(m) = 轮心偏移+轮半径              ║
+      ╠════════════════════════════════════════════════════════════════╣
+      ║  二、车轮 (left_front_wheel.urdf.xacro)                       ║
+      ║  ◆ 轮半径=0.08m  轮宽=0.04m  轮质量=0.1kg                     ║
+      ║  ◆ 摩擦系数 mu1/mu2=1.0  关节极限 effort=100 velocity=10      ║
+      ╠════════════════════════════════════════════════════════════════╣
+      ║  三、转向 (left_steer_joint.urdf.xacro)                       ║
+      ║  ◆ 转向角范围 ±30°(±0.5236rad)                                ║
+      ║  ◆ 转向节质量=0.05kg  阻尼=0.5  摩擦=0.05                     ║
+      ╠════════════════════════════════════════════════════════════════╣
+      ║  四、阿克曼插件 (gazebo_control_plugin.xacro)                 ║
+      ║  ◆ max_steer=0.5236  轮胎最大转向角(rad)                      ║
+      ║  ◆ max_speed=5.0     最大线速度(m/s)                          ║
+      ║  ◆ wheelbase=0.4（由URDF关节位置定义）                        ║
+      ║  ◆ wheel_radius=0.08（由URDF车轮几何定义）                    ║
+      ║  ◆ /cmd_vel.angular.z 表示轮胎转向角(rad)                     ║
+      ╠════════════════════════════════════════════════════════════════╣
+      ║  五、传感器 (sensor_car/*.urdf.xacro + gazebo_sensor_plugin)  ║
+      ║  ◆ LiDAR: xyz="0 0 0.10"  量程50m  360°  10Hz  σ=0.01m       ║
+      ║  ◆ IMU:   xyz="0 0 0.04"  100Hz  角速度σ=2e-4  加速度σ=0.017 ║
+      ║  ◆ Camera: xyz="0.3 0 0.06" FOV=86° 800×600 10Hz             ║
+      ║  ◆ GPS:   xyz="0.15 0 0.05" 1Hz  σ=2.0m  可选0.5/2.0/5.0m    ║
+      ╚════════════════════════════════════════════════════════════════╝
+    ================================================================ -->
+
+    <!-- ===== 车身基础 ===== -->
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/basecar.urdf.xacro"/>
+
+    <!-- ===== 传感器组件 ===== -->
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/sensor_car/imucar.urdf.xacro"/>
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/sensor_car/lasercar.urdf.xacro"/>
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/sensor_car/cameracar.urdf.xacro"/>
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/sensor_car/gps.urdf.xacro"/>
+
+    <!-- ===== 执行器组件 ===== -->
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/actuator_car/chassis.urdf.xacro"/>
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/actuator_car/left_steer_joint.urdf.xacro"/>
+    <!-- NOTE: left_steer_joint.urdf.xacro 内含 left_steer/right_steer 两个宏 -->
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/actuator_car/left_front_wheel.urdf.xacro"/>
+    <!-- NOTE: left_front_wheel.urdf.xacro 内含 left_front/right_front/left_rear/right_rear 四个宏 -->
+
+    <!-- ===== 车身底盘 ===== -->
+    <!-- ◆ 车身尺寸: length(长) width(宽) height(高) 单位 m -->
+    <!-- ◆ 整车质量: 在 basecar.urdf.xacro 中 box_inertia 的 m 参数 -->
+    <xacro:base_xacro length="0.6" width="0.3" height="0.12"/>
+
+    <!-- ===== 传感器位置 ===== -->
+    <!-- 坐标系：base_link 原点 = 后轴中心，x前 y左 z上 -->
+    <!-- ◆ 传感器安装位置（相对 base_link 的 xyz 偏移） -->
+    <!-- LiDAR: 车顶中心 -->
+    <xacro:laser_xacro xyz="0 0 0.10"/>
+    <!-- IMU: 底盘重心正上方（避免杠杆臂效应） -->
+    <xacro:imu_xacro xyz="0 0 0.04"/>
+    <!-- Camera: 前挡风玻璃中央 -->
+    <xacro:camera_xacro xyz="0.3 0 0.06"/>
+    <!-- GPS: 车顶后方 -->
+    <xacro:gps_xacro xyz="0.15 0 0.05"/>
+
+    <!-- ===== 执行器位置 ===== -->
+    <!-- 座标系：base_link = 后轴中心（模块一技术文档 §3.2） -->
+    <!-- ◆ 轴距=0.4m, 轮距=0.3m, 车轮半径=0.08m -->
+
+    <!-- 底盘车架: base_link 上方稍偏后 -->
+    <xacro:chassis_xacro xyz="0.2 0 -0.02"/>
+    <!-- ◆ 前转向节位置: z=-0.08 使前后轮中心等高、四轮同时接地 -->
+    <xacro:left_steer_joint_xacro xyz="0.4 0.15 -0.08"/>
+    <xacro:right_steer_joint_xacro xyz="0.4 -0.15 -0.08"/>
+    <!-- 前轮: 挂在转向节下，位置由转向节决定，无需额外偏移 -->
+    <xacro:left_front_wheel_xacro/>
+    <xacro:right_front_wheel_xacro/>
+    <!-- ◆ 后轮位置: x=0(后轴), y=±轮距/2(±0.15), z=-轮半径(-0.08)使轮底触地 -->
+    <xacro:left_rear_wheel_xacro xyz="0 0.15 -0.08"/>
+    <xacro:right_rear_wheel_xacro xyz="0 -0.15 -0.08"/>
+
+    <!-- ===== 阿克曼驱动插件（Gazebo Classic 原生方案，无 ros2_control 依赖） ===== -->
+    <!-- 参考：akm_ws pluginscar/gazebo_control_plugin.xacro -->
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/pluginscar/gazebo_control_plugin.xacro"/>
+    <xacro:veh_ackermann_plugin steering_pid_p="$(arg steering_pid_p)" steering_pid_d="$(arg steering_pid_d)" linear_velocity_pid_p="$(arg linear_velocity_pid_p)" linear_velocity_pid_d="$(arg linear_velocity_pid_d)"/>
+
+    <!-- ===== Gazebo 传感器插件 ===== -->
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/pluginscar/gazebo_sensor_plugin.xacro"/>
+    <xacro:gazebo_sensor_plugin gps_noise_stddev="$(arg gps_noise_stddev)"/>
+</robot>

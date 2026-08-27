@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <!-- ================================================================
+      底盘车架 link 定义
+      轻量化金属板，固定在 base_link 上方
+      TODO: 底盘质量、尺寸、转动惯量待实车数据
+    ================================================================ -->
+    <xacro:macro name="chassis_xacro" params="xyz">
+        <link name="chassis_link">
+            <inertial>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <mass value="0.15"/>
+                <inertia ixx="0.0008" ixy="0.0" ixz="0.0"
+                         iyy="0.0020" iyz="0.0" izz="0.0028"/>
+            </inertial>
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.4 0.25 0.02"/>
+                </geometry>
+                <material name="yellow_material">
+                    <color rgba="1.0 1.0 0.0 1.0"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.4 0.25 0.02"/>
+                </geometry>
+            </collision>
+        </link>
+
+        <gazebo reference="chassis_link">
+            <material>Gazebo/Red</material>
+        </gazebo>
+
+        <joint name="base_to_chassis" type="fixed">
+            <parent link="base_link"/>
+            <child link="chassis_link"/>
+            <origin xyz="0 0 0"/>
+        </joint>
+    </xacro:macro>
+</robot>

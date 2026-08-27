@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/commoncar_inertia.xacro"/>
+
+    <!-- ================================================================
+      左转向节 link — 连接 base_link 和 左前轮
+      绕 z 轴旋转以实现前轮转向
+
+      ============= 可调参数一览（修改处用 ◆ 标记） =============
+      ◆ 转向角范围: lower/upper = ±0.5236 rad (±30°)
+      ◆ 转向节质量: 0.05 kg
+      ◆ 阻尼 damping: 0.5    摩擦 friction: 0.05
+      ◆ 最大力矩 effort: 500 Nm    最大角速度 velocity: 5.0 rad/s
+    ================================================================ -->
+    <xacro:macro name="left_steer_joint_xacro" params="xyz">
+        <link name="left_steering_link">
+            <inertial>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <mass value="0.05"/>   <!-- ◆ 转向节质量(kg) -->
+                <inertia ixx="0.0001" ixy="0.0" ixz="0.0"
+                         iyy="0.0001" iyz="0.0" izz="0.0001"/>
+            </inertial>
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder length="0.02" radius="0.02"/>
+                </geometry>
+                <material name="blue">
+                    <color rgba="0.0 0.0 1.0 0.8"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder length="0.02" radius="0.02"/>
+                </geometry>
+            </collision>
+        </link>
+
+        <gazebo reference="left_steering_link">
+            <material>Gazebo/Blue</material>
+        </gazebo>
+
+        <!-- base_link → steering_link: 固定位置，通过 revolute joint 实现转向 -->
+        <!-- ◆ xyz: 转向节相对 base_link 的位置偏移，默认 "0.4 ±0.15 0" -->
+        <joint name="left_steering_joint" type="revolute">
+            <parent link="base_link"/>
+            <child link="left_steering_link"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="500" velocity="5.0" lower="-0.5236" upper="0.5236"/>   <!-- ◆ effort/velocity/转向角范围 -->
+            <dynamics damping="0.1" friction="0.05"/>   <!-- ◆ damping / friction -->
+        </joint>
+    </xacro:macro>
+
+    <!-- ================================================================
+      右转向节 link — 镜像对称
+      TODO: 参数同左转向节
+    ================================================================ -->
+    <xacro:macro name="right_steer_joint_xacro" params="xyz">
+        <link name="right_steering_link">
+            <inertial>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <mass value="0.05"/>
+                <inertia ixx="0.0001" ixy="0.0" ixz="0.0"
+                         iyy="0.0001" iyz="0.0" izz="0.0001"/>
+            </inertial>
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder length="0.02" radius="0.02"/>
+                </geometry>
+                <material name="blue">
+                    <color rgba="0.0 0.0 1.0 0.8"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder length="0.02" radius="0.02"/>
+                </geometry>
+            </collision>
+        </link>
+
+        <gazebo reference="right_steering_link">
+            <material>Gazebo/Blue</material>
+        </gazebo>
+
+        <joint name="right_steering_joint" type="revolute">
+            <parent link="base_link"/>
+            <child link="right_steering_link"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="500" velocity="5.0" lower="-0.5236" upper="0.5236"/>
+            <dynamics damping="0.1" friction="0.05"/>
+        </joint>
+    </xacro:macro>
+</robot>

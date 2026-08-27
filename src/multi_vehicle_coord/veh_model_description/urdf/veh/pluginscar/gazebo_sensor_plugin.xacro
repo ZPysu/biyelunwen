@@ -1,0 +1,211 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <!-- ================================================================
+      Gazebo 传感器插件统一配置
+      参考：akm_ws gazebo_sensor_plugin.xacro + 模块一技术文档 §3.2
+      包含 LiDAR / IMU / Camera / GPS 四个传感器
+      TODO: 所有传感器噪声参数、频率待实车标定
+    ================================================================ -->
+
+    <xacro:macro name="gazebo_sensor_plugin" params="gps_noise_stddev:=2.0">
+        <!-- ============================================================
+          LiDAR 插件: 360° 扫描, 最多 50m, 10Hz
+          依据：模块一技术文档 50m 量程
+
+          ============= 可调参数（修改处用 ◆ 标记） =============
+          ◆ update_rate: 10 Hz
+          ◆ samples: 360 (角分辨率 1°)
+          ◆ range: min=0.12m  max=50m
+          ◆ noise: gaussian σ=0.01m
+        ============================================================ -->
+        <gazebo reference="lidar_link">
+            <sensor name="lidar_sensor" type="ray">
+                <always_on>true</always_on>
+                <visualize>false</visualize>   <!-- ◆ 改 true 可显示扫描线 -->
+                <update_rate>10</update_rate>   <!-- ◆ 扫描频率 Hz -->
+                <pose>0 0 0 0 0 0</pose>
+                <ray>
+                    <scan>
+                        <horizontal>
+                            <samples>360</samples>           <!-- ◆ 水平采样数 -->
+                            <resolution>1</resolution>
+                            <min_angle>-3.14159</min_angle>  <!-- ◆ 起始角 -π -->
+                            <max_angle>3.14159</max_angle>   <!-- ◆ 终止角 +π -->
+                        </horizontal>
+                    </scan>
+                    <range>
+                        <min>0.12</min>     <!-- ◆ 最小量程(m) -->
+                        <max>50.0</max>     <!-- ◆ 最大量程(m) -->
+                        <resolution>0.015</resolution>
+                    </range>
+                    <noise>
+                        <type>gaussian</type>
+                        <mean>0.0</mean>
+                        <stddev>0.01</stddev>   <!-- ◆ 距离噪声标准差(m) -->
+                    </noise>
+                </ray>
+                <plugin name="lidar_plugin" filename="libgazebo_ros_ray_sensor.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>~/out:=scan</remapping>
+                    </ros>
+                    <output_type>sensor_msgs/LaserScan</output_type>
+                    <frame_name>lidar_link</frame_name>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+        <!-- ============================================================
+          IMU 插件: 100Hz
+
+          ============= 可调参数（修改处用 ◆ 标记） =============
+          ◆ update_rate: 100 Hz
+          ◆ 角速度噪声: σ=2e-4 rad/s, bias=7.5e-6
+          ◆ 加速度噪声: σ=1.7e-2 m/s², bias=0.1
+        ============================================================ -->
+        <gazebo reference="imu_link">
+            <sensor name="imu_sensor" type="imu">
+                <always_on>true</always_on>
+                <update_rate>100</update_rate>   <!-- ◆ 更新频率 Hz -->
+                <plugin name="imu_plugin" filename="libgazebo_ros_imu_sensor.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>~/out:=imu</remapping>
+                    </ros>
+                    <initial_orientation_as_reference>false</initial_orientation_as_reference>
+                </plugin>
+                <imu>
+                    <!-- TODO: 六轴噪声参数后期标定 -->
+                    <angular_velocity>
+                        <x>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>2e-4</stddev>
+                                <bias_mean>0.0000075</bias_mean>
+                                <bias_stddev>0.0000008</bias_stddev>
+                            </noise>
+                        </x>
+                        <y>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>2e-4</stddev>
+                                <bias_mean>0.0000075</bias_mean>
+                                <bias_stddev>0.0000008</bias_stddev>
+                            </noise>
+                        </y>
+                        <z>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>2e-4</stddev>
+                                <bias_mean>0.0000075</bias_mean>
+                                <bias_stddev>0.0000008</bias_stddev>
+                            </noise>
+                        </z>
+                    </angular_velocity>
+                    <linear_acceleration>
+                        <x>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>1.7e-2</stddev>
+                                <bias_mean>0.1</bias_mean>
+                                <bias_stddev>0.001</bias_stddev>
+                            </noise>
+                        </x>
+                        <y>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>1.7e-2</stddev>
+                                <bias_mean>0.1</bias_mean>
+                                <bias_stddev>0.001</bias_stddev>
+                            </noise>
+                        </y>
+                        <z>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>1.7e-2</stddev>
+                                <bias_mean>0.1</bias_mean>
+                                <bias_stddev>0.001</bias_stddev>
+                            </noise>
+                        </z>
+                    </linear_acceleration>
+                </imu>
+            </sensor>
+        </gazebo>
+
+        <!-- ============================================================
+          Camera 插件: 深度相机, 10Hz, 800×600
+
+          ============= 可调参数（修改处用 ◆ 标记） =============
+          ◆ update_rate: 10 Hz
+          ◆ horizontal_fov: 1.501 rad (~86°)
+          ◆ image: width=800  height=600  format=R8G8B8
+          ◆ 畸变: k1-k3=p1-p2=0 (无畸变)
+        ============================================================ -->
+        <gazebo reference="camera_link">
+            <sensor name="camera_sensor" type="depth">
+                <always_on>true</always_on>
+                <update_rate>10</update_rate>   <!-- ◆ 帧率 Hz -->
+                <plugin name="depth_camera" filename="libgazebo_ros_camera.so">
+                    <frame_name>camera_optical_link</frame_name>
+                </plugin>
+                <camera name="camera">
+                    <horizontal_fov>1.5009831567</horizontal_fov>   <!-- ◆ 水平FOV(rad), ~86° -->
+                    <image>
+                        <width>800</width>     <!-- ◆ 图像宽(px) -->
+                        <height>600</height>   <!-- ◆ 图像高(px) -->
+                        <format>R8G8B8</format>
+                    </image>
+                    <distortion>
+                        <!-- ◆ 畸变系数，0=无畸变 -->
+                        <k1>0.0</k1>
+                        <k2>0.0</k2>
+                        <k3>0.0</k3>
+                        <p1>0.0</p1>
+                        <p2>0.0</p2>
+                        <center>0.5 0.5</center>   <!-- ◆ 光心(归一化) -->
+                    </distortion>
+                </camera>
+            </sensor>
+        </gazebo>
+
+        <!-- ============================================================
+          GPS 插件: 1Hz, 低成本GPS三档噪声
+          噪声由 Gazebo GPS sensor 的 position_sensing 读取，
+          参考经纬度由 world/spherical_coordinates 提供。
+
+          ============= 可调参数（修改处用 ◆ 标记） =============
+          ◆ update_rate: 1.0 Hz
+          ◆ 位置噪声: good=0.5m / normal=2.0m / complex=5.0m
+        ============================================================ -->
+        <gazebo reference="gps_link">
+            <sensor name="gps_sensor" type="gps">
+                <always_on>true</always_on>
+                <update_rate>1.0</update_rate>   <!-- ◆ GPS更新频率 Hz -->
+                <gps>
+                    <position_sensing>
+                        <horizontal>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>${gps_noise_stddev}</stddev>
+                            </noise>
+                        </horizontal>
+                        <vertical>
+                            <noise type="gaussian">
+                                <mean>0.0</mean>
+                                <stddev>${gps_noise_stddev}</stddev>
+                            </noise>
+                        </vertical>
+                    </position_sensing>
+                </gps>
+                <plugin name="gazebo_ros_gps" filename="libgazebo_ros_gps_sensor.so">
+                    <ros>
+                        <namespace>/</namespace>
+                        <remapping>~/out:=gps/fix</remapping>
+                    </ros>
+                    <frame_id>gps_link</frame_id>
+                </plugin>
+            </sensor>
+        </gazebo>
+
+    </xacro:macro>
+</robot>

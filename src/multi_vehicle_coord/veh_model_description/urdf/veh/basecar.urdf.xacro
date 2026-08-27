@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="car_robot">
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/commoncar_inertia.xacro"/>
+
+    <!-- ================================================================
+      车身底盘宏定义
+      关键设计：base_link 原点 = 车辆后轴中心
+      参见：模块一技术文档 §3.2「位置信息选取原则」
+
+      ============= 可调参数一览（修改处用 ◆ 标记） =============
+      ◆ length   = 车身长度(m)，沿 x 轴，默认 0.6
+      ◆ width    = 车身宽度(m)，沿 y 轴，默认 0.3
+      ◆ height   = 车身高度(m)，沿 z 轴，默认 0.12
+      ◆ mass     = 整车质量(kg)，含电池/传感器，默认 2.0
+      ◆ base_z   = base_footprint→base_link 的 Z 偏移(m) = 后轴离地高度，默认 0.16
+           计算：后轴离地高度 = 车轮底部到 base_link 的距离
+                 = 轮心到 base_link 偏移(0.08) + 车轮半径(0.08) = 0.16
+    ================================================================ -->
+    <xacro:macro name="base_xacro" params="length width height">
+        <!-- ===== base_footprint: 地面投影（用于 odom 推算） ===== -->
+        <link name="base_footprint"/>
+
+        <!-- ===== base_link: 后轴中心（论文要求的关键坐标基准） ===== -->
+        <link name="base_link">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="${length} ${width} ${height}"/>
+                </geometry>
+                <material name="white">
+                    <color rgba="1.0 1.0 1.0 0.8"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="${length} ${width} ${height}"/>
+                </geometry>
+            </collision>
+            <!-- ◆ 整车质量 mass(kg)，待实车称重后填入
+                 box_inertia 参数: m=质量, w=x向尺寸, d=y向尺寸, h=z向尺寸 -->
+            <xacro:box_inertia m="2" w="${length}" d="${width}" h="${height}"/>
+        </link>
+
+        <gazebo reference="base_link">
+            <material>Gazebo/White</material>
+        </gazebo>
+
+        <!-- ◆ base_z: base_footprint→base_link 的 Z 偏移
+             默认 0.16 = 后轴离地高度(轮心偏移0.08 + 轮半径0.08)
+             修改车轮半径或轮心位置时，此处需同步调整 -->
+        <joint name="base_joint" type="fixed">
+            <parent link="base_footprint"/>
+            <child link="base_link"/>
+            <origin xyz="0.0 0.0 0.16" rpy="0 0 0"/>
+        </joint>
+    </xacro:macro>
+</robot>

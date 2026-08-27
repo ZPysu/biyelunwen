@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <xacro:include filename="$(find veh_model_description)/urdf/veh/commoncar_inertia.xacro"/>
+
+    <!-- ================================================================
+      GPS 传感器 link 定义
+      安装位置：车顶后方，减少电磁干扰（仿真中无物理干扰，但坐标偏移需严格定义）
+      依据：模块一技术文档 §3.2 GPS 安装规范
+      TODO: GPS 安装位置、参考经纬度待定
+    ================================================================ -->
+    <xacro:macro name="gps_xacro" params="xyz">
+        <link name="gps_link">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.02 0.02 0.02"/>
+                </geometry>
+                <material name="black">
+                    <color rgba="0 0 0 0.8"/>
+                </material>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <box size="0.02 0.02 0.02"/>
+                </geometry>
+            </collision>
+            <xacro:box_inertia m="0.01" w="0.02" d="0.02" h="0.02"/>
+        </link>
+
+        <gazebo reference="gps_link">
+            <material>Gazebo/Black</material>
+        </gazebo>
+
+        <joint name="gps_joint" type="fixed">
+            <parent link="base_link"/>
+            <child link="gps_link"/>
+            <origin xyz="${xyz}"/>
+        </joint>
+    </xacro:macro>
+</robot>
