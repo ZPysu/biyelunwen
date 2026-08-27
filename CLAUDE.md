@@ -139,6 +139,8 @@
   - ✅ 代码审查 + 修复：硬编码路径、死代码清理、box_inertia 参数修正、参数标注
   - ✅ Phase 0 环境热身验证通过（2026-08-24）：colcon 编译、Gazebo spawn（4s）、传感器频率（/imu 99.9Hz、/scan 10.0Hz、/gps/fix 1.0Hz、camera 6.2Hz）、/odom 驱动测试、静态+动态 TF 全部通过
   - ✅ joint_states 修复：gazebo_control_plugin.xacro 新增 gazebo_ros_joint_state_publisher 插件，6 关节状态上报，车轮/转向动态 TF 补全（TF 树完整）
+  - ✅ 阶段二 Ackermann 接口适配：新增 ackermann_cmd_adapter，外部转角语义转换为插件车体角速度；静止/直行/转向/停车验收通过
+  - ✅ 阶段三传感器接口验收：新增配置契约与无界面运行测试，IMU/LiDAR/Camera/GPS及动态 TF 验收通过（详见 SENSOR_VALIDATION.md）
 - 待完成：
   - ⬜ Pure Pursuit 控制器（C++ 节点，动态预瞄距离）
   - ⬜ 传感器参数实车校准（几何/质量/噪声）

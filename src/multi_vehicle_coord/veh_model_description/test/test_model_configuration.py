@@ -206,6 +206,31 @@ def test_gps_noise_profiles_reach_gazebo_sensor(stddev):
     assert float(vertical) == pytest.approx(float(stddev))
 
 
+def test_sensor_contracts_are_explicit(default_vehicle):
+    """Keep sensor rates, frames, and ROS output names stable."""
+    expected = {
+        'lidar_sensor': ("ray", 10.0, 'lidar_link', 'scan'),
+        'imu_sensor': ("imu", 100.0, None, 'imu'),
+        'camera_sensor': ("depth", 10.0, 'camera_optical_link', None),
+        'gps_sensor': ("gps", 1.0, 'gps_link', 'gps/fix'),
+    }
+    sensors = {
+        sensor.attrib['name']: sensor
+        for sensor in default_vehicle.findall('.//sensor')
+    }
+    assert set(expected).issubset(sensors)
+    for name, (sensor_type, rate, frame, topic) in expected.items():
+        sensor = sensors[name]
+        assert sensor.attrib['type'] == sensor_type
+        assert float(sensor.findtext('update_rate')) == pytest.approx(rate)
+        plugin = sensor.find('plugin')
+        if frame is not None:
+            frame_text = plugin.findtext('frame_name') or plugin.findtext('frame_id')
+            assert frame_text == frame
+        if topic is not None:
+            assert plugin.findtext('ros/remapping').endswith(f':={topic}')
+
+
 def test_world_defines_beijing_wgs84_origin():
     """Catch reference coordinates placed inside an unsupported plugin tag."""
     world = ET.parse(WORLD_PATH).getroot().find('world')

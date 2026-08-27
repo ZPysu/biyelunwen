@@ -31,6 +31,10 @@ if(BUILD_TESTING)
     set_tests_properties(
       ackermann_${stage} PROPERTIES ENVIRONMENT "ACKERMANN_STAGE=${stage}")
   endforeach()
+  add_launch_test(
+    test/test_sensor_runtime.py
+    TARGET sensor_runtime
+    TIMEOUT 120)
   ament_lint_auto_find_test_dependencies()
   ament_add_pytest_test(model_configuration test/test_model_configuration.py)
 endif()
