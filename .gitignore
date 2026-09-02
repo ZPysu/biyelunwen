@@ -9,3 +9,7 @@ __pycache__/
 # Temporary runtime files
 *.log
 tmp/
+
+# Editor/merge backup files
+*.orig
+*.rej

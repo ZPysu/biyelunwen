@@ -131,7 +131,7 @@
 ```
 
 ## 当前进度
-- 阶段：模块一——车辆建模与仿真环境搭建（进行中）；研究方案已于 2026-08-26 完成调整
+- 阶段：模块二——已知地图与单车粒子滤波进行中；GPS+IMU 基线已验收，LiDAR 似然场待调定，多车协同未开始
 - 已完成：
   - ✅ veh_model_description 包：阿克曼车辆 URDF/XACRO 模型 + 4 传感器 Gazebo 插件
   - ✅ Gazebo Classic 仿真启动：spawn 成功，/cmd_vel 订阅正常，/odom 输出正常
@@ -141,11 +141,13 @@
   - ✅ joint_states 修复：gazebo_control_plugin.xacro 新增 gazebo_ros_joint_state_publisher 插件，6 关节状态上报，车轮/转向动态 TF 补全（TF 树完整）
   - ✅ 阶段二 Ackermann 接口适配：新增 ackermann_cmd_adapter，外部转角语义转换为插件车体角速度；静止/直行/转向/停车验收通过
   - ✅ 阶段三传感器接口验收：新增配置契约与无界面运行测试，IMU/LiDAR/Camera/GPS及动态 TF 验收通过（详见 SENSOR_VALIDATION.md）
+  - ✅ GPS 低成本多档噪声：启动参数支持 0.5/2.0/5.0 m 三档配置
+  - ✅ Pure Pursuit 控制器：C++ 动态预瞄、路径裁剪/插值、终点减速及 Gazebo 组合路径闭环验收通过
+  - ✅ GPS+IMU单车粒子滤波：500粒子、IMU/控制预测、GPS杠杆臂观测、Neff和低方差重采样；2.0m噪声组合路径RMSE 0.525m
+  - 🟡 LiDAR似然场：距离场与权重更新已实现，5.0m噪声运行尚未达到验收阈值
 - 待完成：
-  - ⬜ Pure Pursuit 控制器（C++ 节点，动态预瞄距离）
   - ⬜ 传感器参数实车校准（几何/质量/噪声）
-  - ⬜ GPS 误差模型改为低成本多档配置（0.5m/2m/5m，替换当前 σ=0.2m 占位）
-  - ⬜ 已知环境栅格地图生成（Gazebo环境生成 / CAD转换 / 离线地图）
+  - ⬜ LiDAR似然场调定与三档GPS噪声正式对比实验
 - 阻塞问题：暂无
 
 ## 参考文件清单
@@ -204,14 +206,16 @@ $$\dot{x} = v \cos\theta,\ \dot{y} = v \sin\theta,\ \dot{\theta} = \frac{v}{L} \
 | IMU | `libgazebo_ros_imu_sensor` | `/imu` (sensor_msgs/Imu) | 100Hz，六轴高斯噪声 |
 | LiDAR | `libgazebo_ros_ray_sensor` | `/scan` (sensor_msgs/LaserScan) | 360°, 50m, 10Hz |
 | Camera | `libgazebo_ros_camera`（depth 模式） | `/camera_sensor/image_raw` + `/camera_sensor/depth/image_raw` + `/camera_sensor/points` | 800×600, FOV≈86° |
-| GPS | `libgazebo_ros_gps_sensor` | `/gps/fix` (sensor_msgs/NavSatFix) | 1Hz，~~σ=0.2m~~ → **待改为低成本多档误差模型（0.5m/2m/5m）** |
+| GPS | `libgazebo_ros_gps_sensor` | `/gps/fix` (sensor_msgs/NavSatFix) | 1Hz，支持 0.0（无噪声对照）/0.5/2.0/5.0m 档位，默认 2.0m |
 
 > **注意**：技术文档中 GPS 写的 `hector_gazebo_plugins` 是 ROS1 插件，ROS2 Humble 中不可用，已替换为原生 `libgazebo_ros_gps_sensor`。Camera 使用 depth 模式输出深度图+点云，而非技术文档中的仅 RGB。
 
-**控制器 — Pure Pursuit**（待实现）：
-- 动态预瞄距离：$L_d = k \cdot v + L_0$
-- 转向角：$\delta = \arctan\left(\frac{2L \sin\alpha}{L_d}\right)$
-- 输入 `nav_msgs/Path` + `nav_msgs/Odometry` → 输出 `geometry_msgs/Twist` (/cmd_vel)
+**控制器 — Pure Pursuit**（已实现）：
+- 动态预瞄距离：$L_d = clamp(L_0 + k|v|, L_{min}, L_{max})$
+- 曲率：$\kappa=2y/(x^2+y^2)$；转角：$\delta=\arctan(L\kappa)$，限幅 ±0.5236rad
+- 输入 `/reference_path` (`nav_msgs/Path`) + `/odom` (`nav_msgs/Odometry`)
+- 输出 `/cmd_vel`（`angular.z` 为目标前轮转角）、`/lookahead_point` 和 `/executed_path`
+- 仅前进，不原地旋转；距终点 0.6m 开始减速，0.15m 内停车
 
 ### 模块二：粒子滤波多传感器融合（2026-08-26 调整后）
 - 状态向量：[x, y, θ, v]
@@ -233,7 +237,7 @@ $$\dot{x} = v \cos\theta,\ \dot{y} = v \sin\theta,\ \dot{\theta} = \frac{v}{L} \
 
 ### 给Claude Code的代码约束
 - C++核心算法，Python辅助脚本
-- TF树：map → odom → base_link → sensor_link
+- TF树：map → odom → base_footprint → base_link → sensor_link
 - 状态向量：[x, y, θ, v]，低方差重采样
 - 地图：nav_msgs/OccupancyGrid，0.05分辨率，**已知先验地图 + 似然场模型（禁止引入SLAM在线建图）**
 - 命名空间隔离：veh1/, veh2/, veh3/
@@ -251,7 +255,7 @@ $$\dot{x} = v \cos\theta,\ \dot{y} = v \sin\theta,\ \dot{\theta} = \frac{v}{L} \
 | 日期 | 决策 | 原因 |
 |------|------|------|
 | 2026-07-01 | 创建 CLAUDE.md | 论文长对话的上下文管理 |
-| 2026-07-01 | 论文方向确定：多传感器融合多车协同定位 | 导师/个人研究方向 |
+| 2026-07-01 | 论文题目确定：基于粒子滤波的北斗多源融合多车协同定位研究 | 导师/个人研究方向 |
 | 2026-07-01 | 核心算法选择粒子滤波 | 技术文档指定，适合非线性非高斯系统 |
 | 2026-07-01 | 编程语言：C++（核心算法）+ Python（仅launch/辅助脚本） | 实时性要求，技术文档明确指定 |
 | 2026-07-01 | 完成4份书籍资料分析 | 高翔SAD Book是模块二/四最核心参考；确认GPS/粒子滤波/PCL聚类为缺口 |
@@ -262,6 +266,9 @@ $$\dot{x} = v \cos\theta,\ \dot{y} = v \sin\theta,\ \dot{\theta} = \frac{v}{L} \
 | 2026-07-09 | GPS 插件用 libgazebo_ros_gps_sensor 替代 hector_gazebo_plugins | hector 是 ROS1 插件，ROS2 不可用 |
 | 2026-08-24 | Phase 0 环境验证通过；新增 joint_state_publisher 插件修复车轮/转向动态 TF；恢复 xacro_no_xmldecl.sh 执行权限 | gazebo_ros_ackermann_drive 不发布 /joint_states，TF 树需完整 |
 | 2026-08-26 | **研究方案全面调整**（依据桌面 `计划.doc`）：确立"不使用SLAM"原则；GPS改低成本多档误差模型(0.5m/2m/5m)；Camera降为辅助观测；删除Cartographer/Gmapping/VIO，改用已知栅格地图+激光似然场；模块四改三级方案，因子图降为扩展研究 | 原方案研究范围过大、技术路线冲突（详见上文"研究方案调整说明"） |
+| 2026-08-28 | 完成 C++ Pure Pursuit 路径跟踪闭环 | 保持目标前轮转角接口，采用动态预瞄、路径裁剪/插值和终点减速，组合路径 Gazebo 验收通过 |
+| 2026-09-02 | 修复车身几何布局：车身箱体（visual+collision+质心）沿 x 轴前移 0.2m，覆盖 x∈[-0.1,+0.5]（后悬/前悬各 0.1）；修复 chassis_xacro 宏忽略 xyz 参数的 bug；清理 install 中残留的 .rej 坏链接 | 原车身箱体以后轴中心为几何中心，导致后轮位于车身中部、前轮悬于车身前端之外（"车轮不在车上"）；base_link 坐标系原点（后轴中心）保持不变，运动学/传感器安装位置不受影响 |
+| 2026-09-02 | 新增外观装饰 `body_decor.urdf.xacro`：皮卡风格（座舱+挡风/后窗/侧窗+车顶+前后保险杠+格栅+大灯/尾灯+红色装饰条+后视镜+四轮轮毂盖），实验室白配色；装饰均为无碰撞无质量的纯 visual 连杆（body_decor_link + 4 个轮毂连杆），已 colcon 重建并 Gazebo 验收 | 用户反馈原造型"像火柴盒太朴素"；纯视觉改动，物理/运动学/传感器安装位置零影响 |
 
 ## 项目结构
 ```
@@ -269,23 +276,39 @@ ros2/                              ← colcon workspace 根目录
 ├── CLAUDE.md                      ← 本文件
 ├── src/
 │   └── multi_vehicle_coord/       ← 论文多车协调模块组
-│       └── veh_model_description/ ← ★ 模块一：车辆模型描述包
-│           ├── CMakeLists.txt
-│           ├── package.xml
-│           ├── config/            ← [已删除 ros2_control 死配置，后续按需重建]
-│           ├── launch/
-│           │   ├── display.launch.py      ← RViz 可视化（不启动 Gazebo）
-│           │   └── gazebo_sim.launch.py   ← Gazebo 仿真全流程
-│           ├── rviz/display.rviz
-│           ├── scripts/xacro_no_xmldecl.sh ← XACRO 辅助脚本
-│           ├── urdf/veh/
-│           │   ├── complete_vehicle.urdf.xacro  ← ★ 主入口（含参数一览表）
-│           │   ├── basecar.urdf.xacro           ← 车身底盘
-│           │   ├── commoncar_inertia.xacro      ← 惯性宏
-│           │   ├── actuator_car/                 ← 执行器（底盘/转向/车轮）
-│           │   ├── sensor_car/                   ← 传感器 link（IMU/LiDAR/Camera/GPS）
-│           │   └── pluginscar/                   ← Gazebo 插件（驱动+传感器）
-│           └── world/empty.world                ← 空场景（后期替换光伏电站）
+│       ├── veh_model_description/ ← ★ 模块一：车辆模型描述包
+│       │   ├── CMakeLists.txt
+│       │   ├── package.xml
+│       │   ├── launch/
+│       │   │   ├── display.launch.py      ← RViz 可视化（不启动 Gazebo）
+│       │   │   └── gazebo_sim.launch.py   ← Gazebo 仿真全流程（world/gps_noise 可选）
+│       │   ├── maps/                      ← ★ 已知先验栅格地图（resolution=0.05m）
+│       │   │   ├── test_field.pgm
+│       │   │   └── test_field.yaml
+│       │   ├── rviz/display.rviz
+│       │   ├── scripts/xacro_no_xmldecl.sh ← XACRO 辅助脚本
+│       │   ├── urdf/veh/
+│       │   │   ├── complete_vehicle.urdf.xacro  ← ★ 主入口（含参数一览表）
+│       │   │   ├── basecar.urdf.xacro           ← 车身底盘
+│       │   │   ├── commoncar_inertia.xacro      ← 惯性宏
+│       │   │   ├── body_decor.urdf.xacro        ← 纯视觉外观装饰（无碰撞无质量）
+│       │   │   ├── actuator_car/                 ← 执行器（底盘/转向/车轮）
+│       │   │   ├── sensor_car/                   ← 传感器 link（IMU/LiDAR/Camera/GPS）
+│       │   │   └── pluginscar/                   ← Gazebo 插件（驱动+传感器）
+│       │   └── world/
+│       │       ├── empty.world            ← 空场景
+│       │       └── test_field.world       ← 非对称试验场（单车定位默认场景）
+│       ├── pure_pursuit_controller/ ← ★ 模块一：C++ 路径跟踪控制器
+│       │   ├── include/             ← 运动学与路径处理核心
+│       │   ├── src/                 ← Pure Pursuit ROS 2 节点
+│       │   ├── scripts/             ← 三类演示路径发布器
+│       │   └── launch/              ← Gazebo + 控制器 + RViz 一键启动
+│       └── single_vehicle_localization/ ← ★ 模块二：单车粒子滤波定位
+│           ├── include/             ← particle_filter_core / likelihood_field 核心
+│           ├── src/                 ← gps_to_local / known_map_publisher / particle_filter_node
+│           ├── config/localization.yaml
+│           ├── launch/localization_demo.launch.py ← 一键定位演示
+│           └── test/                ← PF 核心/似然场定向测试
 └── build/ install/ log/           ← colcon 产物
 ```
 

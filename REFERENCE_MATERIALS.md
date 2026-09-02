@@ -1,6 +1,6 @@
-# 项目参考资料索引
+# “基于粒子滤波的北斗多源融合多车协同定位研究”项目参考资料索引
 
-本文档集中记录本项目在建模、ROS 2、Gazebo、传感器融合和论文规划阶段使用的参考资料。资料只作为设计与测试参考，不自动覆盖项目 `CLAUDE.md` 的约束。
+本文档集中记录本项目在车辆建模、ROS 2、Gazebo、北斗低成本定位、多源融合、粒子滤波和多车协同定位阶段使用的参考资料。资料只作为设计与测试参考，不自动覆盖项目 `CLAUDE.md` 的约束。
 
 ## 一、项目与约束文件
 
@@ -40,7 +40,16 @@
 | 中期检查报告参考 1 | `C:\Users\zhaipeng\xwechat_files\wxid_861hpcgjj7t422_cfae\msg\file\2026-08\聂振崇-车辆与能源学院硕士研究生学位论文中期检查报告-副本20260303235013.doc` | 中期答辩报告结构和工作量表述参考 |
 | 中期检查报告参考 2 | `C:\Users\zhaipeng\xwechat_files\wxid_861hpcgjj7t422_cfae\msg\file\2026-08\车辆与能源学院硕士研究生学位论文中期检查报告2025.10.12.doc` | 中期目标、成果和后续计划表述参考 |
 
-## 五、使用规则
+## 五、Pure Pursuit 联网参考
+
+| 资料 | 地址 | 采用内容与限制 |
+|---|---|---|
+| CMU Pure Pursuit 原始技术报告 | `https://publications.ri.cmu.edu/implementation-of-the-pure-pursuit-path-tracking-algorithm` | 论文算法推导与引用依据 |
+| Nav2 Humble Regulated Pure Pursuit 源码 | `https://github.com/ros-navigation/navigation2/blob/humble/nav2_regulated_pure_pursuit_controller/src/regulated_pure_pursuit_controller.cpp` | 参考路径裁剪、动态预瞄、目标点插值和终点减速；不复制完整 Nav2 插件架构 |
+| Nav2 Pure Pursuit 官方配置说明 | `https://docs.nav2.org/configuration/packages/configuring-regulated-pp.html` | 参考预瞄参数及 Ackermann 禁止原地旋转的约束 |
+| ROS 2 Humble nav_msgs 文档 | `https://docs.ros.org/en/ros2_packages/humble/api/nav_msgs/index.html` | 确认 `Path`、`Odometry` 和后续 `OccupancyGrid` 接口 |
+
+## 六、使用规则
 
 1. `CLAUDE.md` 优先级最高；参考资料中的做法与其冲突时，以 `CLAUDE.md` 为准。
 2. `akm_ws` 的 `ros2_control` 配置只用于理解 Ackermann 几何和参数组织，当前项目不直接引入该控制栈。
