@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>single_vehicle_localization</name>
+  <version>0.1.0</version>
+  <description>基于已知地图的北斗/GPS、IMU和LiDAR单车粒子滤波定位</description>
+  <maintainer email="zhaipeng@example.com">zhaipeng</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

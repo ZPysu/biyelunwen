@@ -1,0 +1,40 @@
+Panels:
+  - Class: rviz_common/Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: map
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: 已知地图
+      Topic:
+        Value: /map
+      Enabled: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: 激光雷达
+      Topic:
+        Value: /scan
+      Enabled: true
+    - Class: rviz_default_plugins/PoseWithCovariance
+      Name: 粒子滤波位姿
+      Topic:
+        Value: /pf/pose
+      Enabled: true
+    - Class: rviz_default_plugins/PoseArray
+      Name: 粒子分布
+      Topic:
+        Value: /pf/particles
+      Enabled: true
+    - Class: rviz_default_plugins/Path
+      Name: 参考路径
+      Topic:
+        Value: /reference_path
+      Enabled: true
+    - Class: rviz_default_plugins/Path
+      Name: 执行路径
+      Topic:
+        Value: /executed_path
+      Enabled: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
