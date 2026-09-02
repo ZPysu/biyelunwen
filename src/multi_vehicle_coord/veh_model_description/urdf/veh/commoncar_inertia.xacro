@@ -6,10 +6,12 @@
       TODO: 所有物理参数后期待用户实测或查实车手册后填入
     ================================================================ -->
 
-    <!-- 长方体惯性矩阵: Ixx = m*(d²+h²)/12, Iyy = m*(w²+h²)/12, Izz = m*(w²+d²)/12 -->
-    <xacro:macro name="box_inertia" params="m w d h">
+    <!-- 长方体惯性矩阵: Ixx = m*(d²+h²)/12, Iyy = m*(w²+h²)/12, Izz = m*(w²+d²)/12
+         origin_xyz: 质心相对 link 原点的偏移，默认 (0,0,0)；
+         几何体中心偏离 link 原点时必须同步传入，保证质心与几何中心一致 -->
+    <xacro:macro name="box_inertia" params="m w d h origin_xyz:='0 0 0'">
         <inertial>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <origin xyz="${origin_xyz}" rpy="0 0 0"/>
             <mass value="${m}"/>
             <inertia
                 ixx="${m*(d*d + h*h)/12}" ixy="0.0" ixz="0.0"

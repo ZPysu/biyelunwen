@@ -1,0 +1,31 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="test_field">
+    <!-- 与现有 GPS 仿真保持相同的北京 WGS84 参考原点。 -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <latitude_deg>39.9088</latitude_deg>
+      <longitude_deg>116.3975</longitude_deg>
+      <elevation>0.0</elevation>
+      <heading_deg>180.0</heading_deg>
+    </spherical_coordinates>
+    <include><uri>model://sun</uri></include>
+    <include><uri>model://ground_plane</uri></include>
+    <gravity>0 0 -9.81</gravity>
+    <physics type="ode">
+      <real_time_update_rate>1000</real_time_update_rate>
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+
+    <!-- 世界与 PGM 地图共同采用以下 8 个矩形障碍参数。 -->
+    <model name="left_wall"><static>true</static><pose>-9.9 0 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>0.2 20 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>0.2 20 1</size></box></geometry></visual></link></model>
+    <model name="right_wall"><static>true</static><pose>9.9 0 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>0.2 20 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>0.2 20 1</size></box></geometry></visual></link></model>
+    <model name="lower_wall"><static>true</static><pose>0 -9.9 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>20 0.2 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>20 0.2 1</size></box></geometry></visual></link></model>
+    <model name="upper_wall"><static>true</static><pose>0 9.9 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>20 0.2 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>20 0.2 1</size></box></geometry></visual></link></model>
+    <model name="obstacle_a"><static>true</static><pose>-4 -2.5 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>2 0.6 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>2 0.6 1</size></box></geometry></visual></link></model>
+    <model name="obstacle_b"><static>true</static><pose>5 -3 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>0.8 2.5 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>0.8 2.5 1</size></box></geometry></visual></link></model>
+    <model name="obstacle_c"><static>true</static><pose>-3 4.5 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>1.5 1 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>1.5 1 1</size></box></geometry></visual></link></model>
+    <model name="obstacle_d"><static>true</static><pose>5.5 4 0.5 0 0 0</pose><link name="link"><collision name="collision"><geometry><box><size>2 0.7 1</size></box></geometry></collision><visual name="visual"><geometry><box><size>2 0.7 1</size></box></geometry></visual></link></model>
+  </world>
+</sdf>

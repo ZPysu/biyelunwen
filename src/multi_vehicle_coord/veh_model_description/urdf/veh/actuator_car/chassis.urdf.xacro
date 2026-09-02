@@ -3,6 +3,7 @@
     <!-- ================================================================
       底盘车架 link 定义
       轻量化金属板，固定在 base_link 上方
+      ◆ xyz: chassis_link 相对 base_link 的安装偏移（应用于 base_to_chassis 关节）
       TODO: 底盘质量、尺寸、转动惯量待实车数据
     ================================================================ -->
     <xacro:macro name="chassis_xacro" params="xyz">
@@ -37,7 +38,7 @@
         <joint name="base_to_chassis" type="fixed">
             <parent link="base_link"/>
             <child link="chassis_link"/>
-            <origin xyz="0 0 0"/>
+            <origin xyz="${xyz}" rpy="0 0 0"/>
         </joint>
     </xacro:macro>
 </robot>

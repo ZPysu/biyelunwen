@@ -20,6 +20,9 @@ def generate_launch_description():
     urdf_file = os.path.join(tempfile.gettempdir(), 'thesis_vehicle.urdf')
 
     # 声明参数
+    action_declare_world = launch.actions.DeclareLaunchArgument(
+        name='world', default_value=str(default_world_path), description='Gazebo世界文件路径')
+
     action_declare_model = launch.actions.DeclareLaunchArgument(
         name='model',
         default_value=str(default_model_path),
@@ -28,8 +31,8 @@ def generate_launch_description():
     action_declare_gps_noise = launch.actions.DeclareLaunchArgument(
         name='gps_noise_stddev',
         default_value='2.0',
-        description='GPS位置噪声标准差(m): 0.5/2.0/5.0',
-        choices=['0.5', '2.0', '5.0'])
+        description='GPS位置噪声标准差(m): 0.0/0.5/2.0/5.0',
+        choices=['0.0', '0.5', '2.0', '5.0'])
 
     action_declare_gui = launch.actions.DeclareLaunchArgument(
         name='gui',
@@ -110,7 +113,7 @@ def generate_launch_description():
     launch_gazebo = launch.actions.IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             [get_package_share_directory('gazebo_ros'), '/launch', '/gazebo.launch.py']),
-        launch_arguments=[('world', default_world_path), ('verbose', 'true'),
+        launch_arguments=[('world', launch.substitutions.LaunchConfiguration('world')), ('verbose', 'true'),
                           ('gui', launch.substitutions.LaunchConfiguration('gui'))]
     )
 
@@ -128,6 +131,7 @@ def generate_launch_description():
     )
 
     return launch.LaunchDescription([
+        action_declare_world,
         action_declare_model,
         action_declare_gps_noise,
         action_declare_gui,
