@@ -2,6 +2,7 @@
 
 import launch
 import launch_ros
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -10,7 +11,11 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 def generate_launch_description():
     localization_share = get_package_share_directory('single_vehicle_localization')
     vehicle_share = get_package_share_directory('veh_model_description')
-    pursuit_share = get_package_share_directory('pure_pursuit_controller')
+
+    # 地图元信息（分辨率/原点/阈值）来自 test_field.yaml，避免与地图发布器硬编码不一致。
+    with open(vehicle_share + '/maps/test_field.yaml', 'r', encoding='utf-8') as stream:
+        map_config = yaml.safe_load(stream)
+    localization_yaml = localization_share + '/config/localization.yaml'
 
     arguments = [
         launch.actions.DeclareLaunchArgument(
@@ -56,14 +61,18 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': True,
             'map_file': vehicle_share + '/maps/test_field.pgm',
+            'map_resolution': map_config['resolution'],
+            'map_origin_x': map_config['origin'][0],
+            'map_origin_y': map_config['origin'][1],
+            'occupied_thresh': map_config['occupied_thresh'],
+            'free_thresh': map_config['free_thresh'],
+            'negate': map_config['negate'],
         }])
 
     gps_converter = launch_ros.actions.Node(
         package='single_vehicle_localization', executable='gps_to_local',
-        parameters=[{
+        parameters=[localization_yaml, {
             'use_sim_time': True,
-            'latitude_ref': 39.9088,
-            'longitude_ref': 116.3975,
             'enu_to_map_yaw_deg': launch.substitutions.LaunchConfiguration(
                 'enu_to_map_yaw_deg'),
             'gps_noise_stddev': launch.substitutions.LaunchConfiguration(
@@ -73,7 +82,7 @@ def generate_launch_description():
     particle_filter = launch_ros.actions.Node(
         package='single_vehicle_localization',
         executable='particle_filter_node',
-        parameters=[{
+        parameters=[localization_yaml, {
             'use_sim_time': True,
             'particle_count': launch.substitutions.LaunchConfiguration(
                 'particle_count'),

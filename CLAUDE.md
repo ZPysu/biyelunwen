@@ -269,6 +269,7 @@ $$\dot{x} = v \cos\theta,\ \dot{y} = v \sin\theta,\ \dot{\theta} = \frac{v}{L} \
 | 2026-08-28 | 完成 C++ Pure Pursuit 路径跟踪闭环 | 保持目标前轮转角接口，采用动态预瞄、路径裁剪/插值和终点减速，组合路径 Gazebo 验收通过 |
 | 2026-09-02 | 修复车身几何布局：车身箱体（visual+collision+质心）沿 x 轴前移 0.2m，覆盖 x∈[-0.1,+0.5]（后悬/前悬各 0.1）；修复 chassis_xacro 宏忽略 xyz 参数的 bug；清理 install 中残留的 .rej 坏链接 | 原车身箱体以后轴中心为几何中心，导致后轮位于车身中部、前轮悬于车身前端之外（"车轮不在车上"）；base_link 坐标系原点（后轴中心）保持不变，运动学/传感器安装位置不受影响 |
 | 2026-09-02 | 新增外观装饰 `body_decor.urdf.xacro`：皮卡风格（座舱+挡风/后窗/侧窗+车顶+前后保险杠+格栅+大灯/尾灯+红色装饰条+后视镜+四轮轮毂盖），实验室白配色；装饰均为无碰撞无质量的纯 visual 连杆（body_decor_link + 4 个轮毂连杆），已 colcon 重建并 Gazebo 验收 | 用户反馈原造型"像火柴盒太朴素"；纯视觉改动，物理/运动学/传感器安装位置零影响 |
+| 2026-09-02 | 两个新包（pure_pursuit_controller/single_vehicle_localization）完成代码审查并修复：地图发布器改为从 `test_field.yaml` 读取分辨率/原点/占据阈值（原硬编码，yaml 为死配置）、PGM 头部/像素解析防崩溃并补错误日志；粒子滤波节点 `command_timeout`/`max_steer` 参数化（原魔法数字）；`localization.yaml` 正式接入 launch 生效；清理 launch 死变量。4/4 单元测试通过 + 地图发布器无 Gazebo 冒烟验证（占据值与 PGM 像素统计一致） | 用户要求补做新包代码审查；修复均为健壮性/可维护性问题，不改变定位行为 |
 
 ## 项目结构
 ```

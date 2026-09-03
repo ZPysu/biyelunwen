@@ -36,6 +36,8 @@ public:
     process_accel_stddev_ = declare_parameter("process_accel_stddev", 0.10);
     process_steer_stddev_ = declare_parameter("process_steer_stddev", 0.02);
     command_velocity_gain_ = declare_parameter("command_velocity_gain", 0.2);
+    command_timeout_ = declare_parameter("command_timeout", 0.5);
+    max_steer_ = declare_parameter("max_steer", 0.5236);
     use_lidar_ = declare_parameter("use_lidar", false);
     beam_step_ = static_cast<int>(std::max<int64_t>(1, declare_parameter<int>("beam_step", 8)));
     sigma_hit_ = declare_parameter("sigma_hit", 0.20);
@@ -76,7 +78,7 @@ private:
   {
     filter_.blend_velocity_observation(message->linear.x, command_velocity_gain_);
     steering_ = std::isfinite(message->angular.z) ?
-      std::clamp(message->angular.z, -0.5236, 0.5236) : 0.0;
+      std::clamp(message->angular.z, -max_steer_, max_steer_) : 0.0;
     last_command_time_ = now();
   }
 
@@ -87,16 +89,16 @@ private:
     if (last_imu_time_.nanoseconds() == 0) {last_imu_time_ = stamp; return;}
     const double dt = (stamp - last_imu_time_).seconds();
     last_imu_time_ = stamp;
-    double steering = (now() - last_command_time_).seconds() <= 0.5 ? steering_ : 0.0;
+    double steering = (now() - last_command_time_).seconds() <= command_timeout_ ? steering_ : 0.0;
     const auto estimate = filter_.estimate();
     if (std::isfinite(message->angular_velocity.z) && estimate.velocity > 0.05) {
       // 使用 IMU 实测横摆角速度修正目标转角模型，降低执行器动态造成的航向误差。
       steering = std::atan(wheelbase_ * message->angular_velocity.z / estimate.velocity);
-      steering = std::clamp(steering, -0.5236, 0.5236);
+      steering = std::clamp(steering, -max_steer_, max_steer_);
     }
     filter_.predict(
       dt, message->linear_acceleration.x - imu_bias_, steering, wheelbase_,
-      process_accel_stddev_, process_steer_stddev_);
+      process_accel_stddev_, process_steer_stddev_, max_steer_);
   }
 
   void on_gps(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr message)
@@ -217,6 +219,7 @@ private:
   double wheelbase_{0.4}, antenna_offset_{0.15}, imu_bias_{0.1};
   double process_accel_stddev_{0.1}, process_steer_stddev_{0.02};
   double command_velocity_gain_{0.2}, steering_{0.0};
+  double command_timeout_{0.5}, max_steer_{0.5236};
   double sigma_hit_{0.2}, z_hit_{0.9}, z_rand_{0.1}, max_occ_distance_{2.0};
   bool use_lidar_{false};
   int beam_step_{8};

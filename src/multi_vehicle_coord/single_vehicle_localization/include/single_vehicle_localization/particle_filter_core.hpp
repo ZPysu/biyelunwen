@@ -72,7 +72,8 @@ public:
 
   void predict(
     double dt, double acceleration, double steering, double wheelbase,
-    double acceleration_noise_stddev, double steering_noise_stddev)
+    double acceleration_noise_stddev, double steering_noise_stddev,
+    double max_steer = 0.5236)
   {
     if (!std::isfinite(dt) || dt <= 0.0 || dt > 0.20 || wheelbase <= 0.0) {
       return;
@@ -82,7 +83,7 @@ public:
     for (auto & particle : particles_) {
       const double noisy_acceleration = acceleration + acceleration_noise(generator_);
       const double noisy_steering = std::clamp(
-        steering + steering_noise(generator_), -0.5236, 0.5236);
+        steering + steering_noise(generator_), -max_steer, max_steer);
       particle.x += particle.velocity * std::cos(particle.yaw) * dt;
       particle.y += particle.velocity * std::sin(particle.yaw) * dt;
       particle.yaw = normalize_angle(

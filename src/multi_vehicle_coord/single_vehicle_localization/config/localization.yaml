@@ -14,6 +14,9 @@ particle_filter_node:
     imu_accel_bias: 0.1
     process_accel_stddev: 0.10
     process_steer_stddev: 0.02
+    command_velocity_gain: 0.2
+    command_timeout: 0.5
+    max_steer: 0.5236
     use_lidar: false
     beam_step: 8
     sigma_hit: 0.20
