@@ -155,6 +155,8 @@ private:
         log_likelihoods[i] += likelihood_field_.beam_log_likelihood(
           endpoint_x, endpoint_y, message->range_max, sigma_hit_, z_hit_, z_rand_);
       }
+      // 按当前帧有效束数归一化，避免相关多束观测使权重过度集中。
+      log_likelihoods[i] /= static_cast<double>(beams.size());
     }
     filter_.apply_log_likelihood(log_likelihoods);
     resample_if_needed();
