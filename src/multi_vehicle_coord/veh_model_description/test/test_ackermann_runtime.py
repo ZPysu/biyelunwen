@@ -27,7 +27,7 @@ def generate_test_description():
             'linear_velocity_pid_p': os.environ.get(
                 'LINEAR_VELOCITY_PID_P', '5.0'),
             'linear_velocity_pid_d': os.environ.get(
-                'LINEAR_VELOCITY_PID_D', '0.20'),
+                'LINEAR_VELOCITY_PID_D', '0.0'),
         }.items(),
     )
     return launch.LaunchDescription([

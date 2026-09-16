@@ -50,7 +50,7 @@ def generate_launch_description():
         name='linear_velocity_pid_p', default_value='5.0',
         description='Ackermann 线速度 PID 比例增益')
     action_declare_velocity_pid_d = launch.actions.DeclareLaunchArgument(
-        name='linear_velocity_pid_d', default_value='0.20',
+        name='linear_velocity_pid_d', default_value='0.0',
         description='Ackermann 线速度 PID 微分增益')
 
     robot_description = launch_ros.parameter_descriptions.ParameterValue(

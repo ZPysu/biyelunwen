@@ -6,7 +6,7 @@
       由 ackermann_cmd_adapter 将 /cmd_vel 的目标转角转换后接收内部话题，驱动轮速+转向，无需 ros2_control/controller_manager
       TODO: 轮距、轴距、车轮半径等参数待实测校准
     ================================================================ -->
-    <xacro:macro name="veh_ackermann_plugin" params="steering_pid_p:=1.0 steering_pid_d:=0.02 linear_velocity_pid_p:=0.5 linear_velocity_pid_d:=0.02">
+    <xacro:macro name="veh_ackermann_plugin" params="steering_pid_p:=1.0 steering_pid_d:=0.02 linear_velocity_pid_p:=0.5 linear_velocity_pid_d:=0.0">
         <gazebo>
             <plugin name="veh_ackermann_drive" filename="libgazebo_ros_ackermann_drive.so">
                 <ros>
@@ -29,7 +29,7 @@
                 <max_steering_angle>0.5236</max_steering_angle>
                 <max_speed>5.0</max_speed>
 
-                <!-- Bounded gains for the 2 kg vehicle; integral action is disabled. -->
+                <!-- 速度环禁用微分项：当前离散更新与轻量车模下 D=0.20 会导致速度失稳；直行/转弯/停车单独验收。 -->
                 <left_steering_pid_gain>${steering_pid_p} 0 ${steering_pid_d}</left_steering_pid_gain>
                 <left_steering_i_range>0 0</left_steering_i_range>
                 <right_steering_pid_gain>${steering_pid_p} 0 ${steering_pid_d}</right_steering_pid_gain>

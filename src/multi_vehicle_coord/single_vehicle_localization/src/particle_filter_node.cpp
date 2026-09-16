@@ -71,6 +71,10 @@ public:
       std::chrono::milliseconds(33), std::bind(&ParticleFilterNode::publish_estimate, this));
     particle_timer_ = create_wall_timer(
       std::chrono::milliseconds(200), std::bind(&ParticleFilterNode::publish_particles, this));
+    // 时间戳成员必须与节点时钟同源，否则 now()/消息时间戳相减会抛 time source 异常。
+    const auto node_clock_type = get_clock()->get_clock_type();
+    last_imu_time_ = rclcpp::Time(0, 0, node_clock_type);
+    last_command_time_ = rclcpp::Time(0, 0, node_clock_type);
   }
 
 private:
@@ -88,6 +92,7 @@ private:
     if (!std::isfinite(message->linear_acceleration.x)) {return;}
     if (last_imu_time_.nanoseconds() == 0) {last_imu_time_ = stamp; return;}
     const double dt = (stamp - last_imu_time_).seconds();
+    if (dt <= 0.0 || dt > 0.5) {last_imu_time_ = stamp; return;}
     last_imu_time_ = stamp;
     double steering = (now() - last_command_time_).seconds() <= command_timeout_ ? steering_ : 0.0;
     const auto estimate = filter_.estimate();
@@ -167,23 +172,29 @@ private:
       std::sqrt(std::max(0.0025, message->pose.covariance[0])),
       std::sqrt(std::max(0.0001, message->pose.covariance[35])), 0.10);
     last_imu_time_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
+    last_published_stamp_ = -1;
     resample_count_ = 0;
   }
 
   void resample_if_needed()
   {
-    publish_statistics();
+    const double neff_before = filter_.effective_sample_size();
     if (filter_.effective_sample_size() < 0.5 * filter_.particles().size()) {
       filter_.low_variance_resample();
       ++resample_count_;
     }
+    publish_statistics(neff_before);
   }
 
   void publish_estimate()
   {
+    // 状态对应最近一次 IMU 时间；wall timer 不能把粗粒度 /clock 重复标为新估计。
+    const auto stamp = last_imu_time_.nanoseconds();
+    if (stamp <= 0 || stamp <= last_published_stamp_) {return;}
+    last_published_stamp_ = stamp;
     const auto estimate = filter_.estimate();
     geometry_msgs::msg::PoseWithCovarianceStamped output;
-    output.header.stamp = now(); output.header.frame_id = "map";
+    output.header.stamp = last_imu_time_; output.header.frame_id = "map";
     output.pose.pose.position.x = estimate.x; output.pose.pose.position.y = estimate.y;
     tf2::Quaternion quaternion; quaternion.setRPY(0.0, 0.0, estimate.yaw);
     output.pose.pose.orientation.x = quaternion.x(); output.pose.pose.orientation.y = quaternion.y();
@@ -196,7 +207,7 @@ private:
 
   void publish_particles()
   {
-    geometry_msgs::msg::PoseArray output; output.header.stamp = now(); output.header.frame_id = "map";
+    geometry_msgs::msg::PoseArray output; output.header.stamp = last_imu_time_; output.header.frame_id = "map";
     output.poses.reserve(filter_.particles().size());
     for (const auto & particle : filter_.particles()) {
       geometry_msgs::msg::Pose pose; pose.position.x = particle.x; pose.position.y = particle.y;
@@ -208,9 +219,9 @@ private:
     particles_publisher_->publish(output);
   }
 
-  void publish_statistics()
+  void publish_statistics(double neff_before)
   {
-    std_msgs::msg::Float64 neff; neff.data = filter_.effective_sample_size(); neff_publisher_->publish(neff);
+    std_msgs::msg::Float64 neff; neff.data = neff_before; neff_publisher_->publish(neff);
     std_msgs::msg::UInt64 count; count.data = resample_count_; resample_publisher_->publish(count);
   }
 
@@ -224,6 +235,7 @@ private:
   bool use_lidar_{false};
   int beam_step_{8};
   std::uint64_t resample_count_{0};
+  std::int64_t last_published_stamp_{-1};
   rclcpp::Time last_imu_time_{0}, last_command_time_{0};
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_publisher_;
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr particles_publisher_;

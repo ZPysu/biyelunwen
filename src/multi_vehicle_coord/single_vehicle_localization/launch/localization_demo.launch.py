@@ -37,6 +37,8 @@ def generate_launch_description():
         launch.actions.DeclareLaunchArgument(
             'record_metrics', default_value='false', choices=['true', 'false']),
         launch.actions.DeclareLaunchArgument(
+            'metrics_output', default_value='/tmp/localization_metrics.csv'),
+        launch.actions.DeclareLaunchArgument(
             'enu_to_map_yaw_deg', default_value='0.0'),
     ]
 
@@ -104,6 +106,8 @@ def generate_launch_description():
         package='single_vehicle_localization', executable='localization_metrics.py',
         parameters=[{
             'use_sim_time': True,
+            'output_file': launch.substitutions.LaunchConfiguration(
+                'metrics_output'),
             'gps_noise_stddev': launch.substitutions.LaunchConfiguration(
                 'gps_noise_stddev'),
             'random_seed': launch.substitutions.LaunchConfiguration('random_seed'),

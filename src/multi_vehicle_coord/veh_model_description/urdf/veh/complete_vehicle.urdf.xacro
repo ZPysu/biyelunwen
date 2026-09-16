@@ -4,7 +4,7 @@
     <xacro:arg name="steering_pid_p" default="5.0"/>
     <xacro:arg name="steering_pid_d" default="0.10"/>
     <xacro:arg name="linear_velocity_pid_p" default="5.0"/>
-    <xacro:arg name="linear_velocity_pid_d" default="0.20"/>
+    <xacro:arg name="linear_velocity_pid_d" default="0.0"/>
 
     <!-- ================================================================
       complete_vehicle.urdf.xacro — 论文车辆主组装文件
