@@ -7,7 +7,7 @@
 
 namespace single_vehicle_localization
 {
-// 与仿真 PF 共用状态定义和离散阿克曼模型；不用于未标定的实车回放。
+// 与 PF 共用状态定义和离散阿克曼模型；实测数据结果须说明标定限制。
 class EkfCore
 {
 public:
@@ -79,6 +79,32 @@ public:
     // Joseph 形式避免连续更新造成协方差非对称或负方差。
     const Eigen::Matrix4d a = Eigen::Matrix4d::Identity()-k*h;
     covariance_ = (a*covariance_*a.transpose()+k*r*k.transpose()).eval();
+    symmetrize();
+  }
+
+  void update_range(double peer_x, double peer_y, double measured_range, double variance)
+  {
+    if (!valid({peer_x, peer_y, measured_range, variance}) ||
+      measured_range <= 0.0 || variance <= 0.0)
+    {
+      return;
+    }
+    const double dx = state_(0) - peer_x;
+    const double dy = state_(1) - peer_y;
+    const double predicted = std::hypot(dx, dy);
+    if (predicted < 1e-6) {return;}
+    Eigen::RowVector4d h = Eigen::RowVector4d::Zero();
+    h(0) = dx / predicted;
+    h(1) = dy / predicted;
+    const double s = (h * covariance_ * h.transpose())(0, 0) + variance;
+    if (!std::isfinite(s) || s <= 0.0) {return;}
+    const Eigen::Vector4d k = covariance_ * h.transpose() / s;
+    state_ += k * (measured_range - predicted);
+    state_(2) = angle(state_(2));
+    state_(3) = std::clamp(state_(3), 0.0, 5.0);
+    const Eigen::Matrix4d a = Eigen::Matrix4d::Identity() - k * h;
+    covariance_ = (a * covariance_ * a.transpose() +
+      k * variance * k.transpose()).eval();
     symmetrize();
   }
 

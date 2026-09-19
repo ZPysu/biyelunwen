@@ -170,6 +170,24 @@ public:
     }
   }
 
+  void update_range(double peer_x, double peer_y, double measured_range, double variance)
+  {
+    if (!std::isfinite(peer_x) || !std::isfinite(peer_y) ||
+      !std::isfinite(measured_range) || !std::isfinite(variance) ||
+      measured_range <= 0.0 || variance <= 0.0)
+    {
+      return;
+    }
+    std::vector<double> log_likelihoods;
+    log_likelihoods.reserve(particles_.size());
+    for (const auto & particle : particles_) {
+      const double expected = std::hypot(particle.x - peer_x, particle.y - peer_y);
+      const double residual = measured_range - expected;
+      log_likelihoods.push_back(-0.5 * residual * residual / variance);
+    }
+    apply_log_likelihood(log_likelihoods);
+  }
+
   double effective_sample_size() const
   {
     double sum_squares = 0.0;
