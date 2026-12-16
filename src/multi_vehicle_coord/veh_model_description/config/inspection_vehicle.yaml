@@ -20,3 +20,11 @@ nominal:
 measurement:
   gate_margin: 0.10      # m/s，仿真正向异常裕量，工程假设，非编码器量程
   sensor_range: 0.0      # m/s，0 表示硬件量程未知，不额外限制
+encoder:
+  # 520 系列候选值，非本车实测。若已知轮端每转有效计数，直接填 output_counts。
+  motor_lines: 11
+  quadrature: 4
+  reduction: 30.0
+  output_counts: 0.0      # >0 时优先，禁止再次乘减速比或倍频
+  sample_ms: 10          # 扩展板教学周期，独立于物理步和电机闭环
+  publish_every: 2       # 每两次采样发布一次，累计计数不清零

@@ -4,6 +4,9 @@ motion_frontend:
     remove_gravity: true
     stationary_seconds: 1.0
     min_samples: 80
+    # encoder 用后轮累计计数，joint 复现原 50 Hz 关节速度路径。两者互斥。
+    wheel_source: encode
+    wheel_window_s: 0.20
     rear_left: rear_left_joint
     rear_right: rear_right_joint
     # 后轮距、有效轮径和门控默认来自 inspection_vehicle.yaml，可按标定覆盖

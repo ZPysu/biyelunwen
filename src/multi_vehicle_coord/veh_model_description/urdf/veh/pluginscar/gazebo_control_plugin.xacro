@@ -59,6 +59,9 @@
                 <torque_limit>0.35</torque_limit>
             </plugin>
 
+            <!-- 编码器仅读取轮轴转角，不影响驱动或历史关节话题。 -->
+            <plugin name="veh_wheel_encoder" filename="libveh_wheel_encoder.so"/>
+
             <!-- ===== 关节状态发布插件 =====
                  ackermann_drive 插件不发布 /joint_states，需要单独插件
                  发布 6 个活动关节：左右转向 + 四轮转速

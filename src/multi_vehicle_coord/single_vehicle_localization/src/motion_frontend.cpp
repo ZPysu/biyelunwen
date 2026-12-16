@@ -1,6 +1,7 @@
-// 独立传感器前端。输入为同一时基、机体系对齐的 IMU 与后轮关节。
+// 独立运动前端。IMU 与后轮编码器共用仿真时基，可切回原关节测速路径。
 // 不订阅真值，不修改控制指令，不向现有定位器回灌数据。
 #include <algorithm>
+#include "veh_model_description/msg/encoder_window.hpp"
 #include "veh_model_description/limits.hpp"
 #include <cmath>
 #include <deque>
@@ -25,9 +26,13 @@ using Wheel = geometry_msgs::msg::TwistWithCovarianceStamped;
 using Bias = geometry_msgs::msg::Vector3Stamped;
 using Ready = std_msgs::msg::Bool;
 
+using Counts = veh_model_description::msg::EncoderCounts;
+using CountWindow = veh_model_description::msg::EncoderWindow;
+
 struct Sample
 {
   double t, x, z;
+  Counts counts{};
 };
 
 class MotionFrontend final : public rclcpp::Node
@@ -65,8 +70,23 @@ public:
     raw_pub_ = create_publisher<Bias>("motion/wheel_raw", 10);
     imu_sub_ = create_subscription<Imu>("imu", rclcpp::SensorDataQoS().keep_last(100),
       std::bind(&MotionFrontend::imu, this, std::placeholders::_1));
-    joint_sub_ = create_subscription<Joint>("joint_states", rclcpp::SensorDataQoS().keep_last(50),
-      std::bind(&MotionFrontend::joint, this, std::placeholders::_1));
+    const auto source = declare_parameter<std::string>("wheel_source", "joint");
+    window_s_ = positive("wheel_window_s", 0.20);
+    if (window_s_ < 0.05 || window_s_ > 0.35) {
+      throw std::invalid_argument("wheel_window_s 应在 0.05 至 0.35 秒之间");
+    }
+    if (source == "encoder") {
+      encoder_ = true;
+      trace_ = create_publisher<CountWindow>("motion/encoder_window", 10);
+      counts_sub_ = create_subscription<Counts>(
+        "motion/encoder_counts", rclcpp::SensorDataQoS().keep_last(50),
+        std::bind(&MotionFrontend::counts, this, std::placeholders::_1));
+    } else if (source == "joint") {
+      joint_sub_ = create_subscription<Joint>("joint_states", rclcpp::SensorDataQoS().keep_last(50),
+        std::bind(&MotionFrontend::joint, this, std::placeholders::_1));
+    } else {
+      throw std::invalid_argument("wheel_source 仅支持 encoder 或 joint");
+    }
     command_sub_ = create_subscription<Command>("cmd_vel", 10,
       [this](Command::SharedPtr m) {
         // 指令只否决静止，不当作轮速。没有控制器时允许用两轮和 IMU 标定。
@@ -182,6 +202,38 @@ private:
     emit();
   }
 
+  // 以累计计数端点作差，不对单帧速度再次积分。短时丢帧仍能保留区间总位移。
+  void counts(Counts::ConstSharedPtr msg)
+  {
+    const double t = rclcpp::Time(msg->stamp).seconds();
+    if (!std::isfinite(msg->counts_per_turn) || msg->counts_per_turn < 1) {
+      reset();
+      return;
+    }
+    if (joint_t_ >= 0 && (msg->epoch != previous_.epoch ||
+      msg->counts_per_turn != previous_.counts_per_turn || t < joint_t_ - 0.1))
+    {
+      reset();
+    }
+    if (t <= joint_t_) {return;}
+    if (joint_t_ < 0 || t - joint_t_ > 0.0500001) {
+      window_.clear();
+      still_.clear();
+      wheels_still_ = false;
+    } else {
+      // 一次零增量不构成静止标定。任一轮跳变都打断连续静止窗口，
+      // IMU 回调还要求满足时间、样本数、指令和惯性稳定性条件。
+      wheels_still_ = previous_.left == msg->left && previous_.right == msg->right;
+      if (!wheels_still_) {still_.clear();}
+    }
+    previous_ = *msg;
+    joint_t_ = t;
+    if (!ready_) {return;}
+    window_.push_back({t, 0, 0, *msg});
+    if (t - window_.front().t > 0.45) {window_.clear(); return;}
+    emit();
+  }
+
   void joint(Joint::SharedPtr msg)
   {
     const double t = rclcpp::Time(msg->header.stamp).seconds();
@@ -214,15 +266,30 @@ private:
     if (window_.size()<2 || gyros_.size()<2) {return;}
     const double t0 = window_.front().t;
     size_t k=1;
-    while (k<window_.size() && window_[k].t-t0 < 0.2-1e-7) {++k;}
+    while (k<window_.size() && window_[k].t-t0 < window_s_-1e-7) {++k;}
     if (k==window_.size() || gyros_.back().t < window_[k].t) {return;}
     const double t1=window_[k].t, dt=t1-t0;
-    if (gyros_.front().t > t0 || dt>0.23) {window_.clear(); return;}
+    if (gyros_.front().t > t0 || dt > window_s_ + (encoder_ ? 0.0500001 : 0.03)) {window_.clear(); return;}
     double v=0, yaw=0, gyro=0;
-    for (size_t i=1;i<=k;++i) {
-      auto & a=window_[i-1]; auto & b=window_[i];
-      v+=(a.x+b.x)*0.5*(b.t-a.t);
-      yaw+=(a.z+b.z)*0.5*(b.t-a.t);
+    CountWindow trace;
+    if (encoder_) {
+      trace.start = window_.front().counts;
+      trace.finish = window_[k].counts;
+      const double metres = 6.283185307179586 * radius_ / trace.start.counts_per_turn;
+      const double left = metres *
+        (static_cast<long double>(trace.finish.left) - trace.start.left);
+      const double right = metres *
+        (static_cast<long double>(trace.finish.right) - trace.start.right);
+      trace.left_mps = left / dt;
+      trace.right_mps = right / dt;
+      v = (right + left) / 2;
+      yaw = (right - left) / track_;
+    } else {
+      for (size_t i=1;i<=k;++i) {
+        auto & a=window_[i-1]; auto & b=window_[i];
+        v+=(a.x+b.x)*0.5*(b.t-a.t);
+        yaw+=(a.z+b.z)*0.5*(b.t-a.t);
+      }
     }
     window_.erase(window_.begin(),window_.begin()+k);
     for (size_t i=1;i<gyros_.size();++i) {
@@ -238,6 +305,7 @@ private:
     raw.header.stamp=rclcpp::Time(static_cast<int64_t>(std::llround((t0+dt/2)*1e9)), RCL_ROS_TIME);
     raw.vector.x=v; raw.vector.y=yaw; raw.vector.z=gyro;
     raw_pub_->publish(raw);
+    if (encoder_) {trace_->publish(trace);}
     // 前进模型。异常窗口只发布原始诊断，不伪造零速。
     if (v < -0.015 || (range_ > 0 && std::abs(v) > range_) ||
       (simulation_ && v > gate_))
@@ -248,7 +316,7 @@ private:
     }
     const double m=std::clamp((v-0.30)/0.10,0.0,1.0);
     const double c=std::clamp((std::abs(gyro)-0.15)/0.10,0.0,1.0);
-    const double scale=simulation_ ? (1-m)*low_+m*((1-c)*normal_+c*turn_) : 1.0;
+    const double scale=simulation_ && !encoder_ ? (1-m)*low_+m*((1-c)*normal_+c*turn_) : 1.0;
     Wheel output;
     output.header=raw.header;
     output.twist.twist.linear.x=scale*v;
@@ -257,6 +325,11 @@ private:
     wheel_pub_->publish(output);
   }
 
+  bool encoder_{false};
+  double window_s_{0.20};
+  Counts previous_;
+  rclcpp::Subscription<Counts>::SharedPtr counts_sub_;
+  rclcpp::Publisher<CountWindow>::SharedPtr trace_;
   double gate_, range_;
   double radius_,track_,dwell_,low_,normal_,turn_,sigma_;
   int min_count_;

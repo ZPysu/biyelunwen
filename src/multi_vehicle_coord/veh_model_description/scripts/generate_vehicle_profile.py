@@ -13,7 +13,7 @@ for group, fields in profile.items():
     for key, value in fields.items():
         if type(value) not in (float, int) or not math.isfinite(value):
             raise ValueError(key)
-        if key != "gps_x" and (value < 0 or (value == 0 and key != "sensor_range")):
+        if key != "gps_x" and (value < 0 or (value == 0 and key not in ("sensor_range", "output_counts"))):
             raise ValueError(key)
         lines.append(f"constexpr double {key} = {float(value)!r};")
     lines.append("}")
