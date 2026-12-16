@@ -15,6 +15,8 @@ def generate_launch_description():
             'initial_yaw_stddev', 'initial_velocity_stddev']
     parameters = {key: config[key] for key in keys if key in config}
     parameters['use_sim_time'] = True
+    # 复用定位演示中的同一前端，不重复启动或扣偏。
+    parameters['use_motion_imu'] = True
     return LaunchDescription([Node(
         package='single_vehicle_localization', executable='ekf_node',
         parameters=[parameters], output='screen')])

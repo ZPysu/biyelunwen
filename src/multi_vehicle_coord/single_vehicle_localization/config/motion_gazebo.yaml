@@ -2,11 +2,27 @@ motion_frontend:
   ros__parameters:
     use_sim_time: true
     remove_gravity: true
+    # level_gyro 需要水平静止启动，message 仅用于历史姿态对照。
+    gravity_source: level_gyro
+    gravity_mps2: 9.81
+    imu_seed: 42
+    # 顺序 x/y/z。白噪声和上电偏置由 Gazebo IMU 产生，以下为额外误差，待实测。
+    imu_mount_error_rad: [0.0, 0.0, 0.0]  # roll, pitch, yaw
+    accel_scale_error: [0.0, 0.0, 0.0]    # 无量纲相对误差
+    gyro_scale_error: [0.0, 0.0, 0.0]
+    accel_bias_rw: [0.0, 0.0, 0.0]        # (m/s²)/√s
+    gyro_bias_rw: [0.0, 0.0, 0.0]         # (rad/s)/√s
+    accel_bias_tau_s: 0.0                 # 0 为随机游走，正值为相关时间（秒）
+    gyro_bias_tau_s: 0.0
     stationary_seconds: 1.0
     min_samples: 80
     # encoder 用后轮累计计数，joint 复现原 50 Hz 关节速度路径。两者互斥。
-    wheel_source: encode
+    wheel_source: encoder
     wheel_window_s: 0.20
+    motion_frame: base_link
+    imu_frame: imu_link
+    max_sample_age_s: 0.25   # 采样时刻到本节点的容许延迟，不含窗口半宽
+    max_speed_gap_s: 0.06    # 超过此间隔不跨缺口求均值
     rear_left: rear_left_joint
     rear_right: rear_right_joint
     # 后轮距、有效轮径和门控默认来自 inspection_vehicle.yaml，可按标定覆盖

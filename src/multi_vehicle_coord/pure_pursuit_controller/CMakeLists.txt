@@ -10,6 +10,7 @@ find_package(veh_model_description REQUIRED)
 include_directories(${veh_model_description_INCLUDE_DIRS})
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -18,6 +19,7 @@ add_executable(pure_pursuit_node src/pure_pursuit_node.cpp)
 target_include_directories(pure_pursuit_node PRIVATE include)
 ament_target_dependencies(
   pure_pursuit_node
+  std_msgs
   geometry_msgs
   nav_msgs
   rclcpp

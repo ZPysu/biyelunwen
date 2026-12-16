@@ -1,0 +1,14 @@
+# 实车接口模板，需先核实 R2 驱动字段与时基。输入为带采样时间戳的车体纵向速度。
+motion_frontend:
+  ros__parameters:
+    use_sim_time: false
+    simulation_profile: false
+    imu_frame: imu_link
+    motion_frame: base_link
+    gravity_source: level_gyro
+    remove_gravity: true
+    wheel_source: speed
+    wheel_window_s: 0.20
+    max_sample_age_s: 0.25
+    max_speed_gap_s: 0.10
+    wheel_sigma: 0.031  # 沿用保守占位值，非 R2 实测

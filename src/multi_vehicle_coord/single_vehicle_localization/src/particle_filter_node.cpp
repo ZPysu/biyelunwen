@@ -1,3 +1,4 @@
+#include <std_msgs/msg/bool.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -54,7 +55,21 @@ public:
     // ---------------- 模型与运动学参数 ----------------
     wheelbase_ = declare_parameter("wheelbase", inspection_vehicle::nominal::wheelbase);                 // 轴距 L（m）
     antenna_offset_ = declare_parameter("gps_antenna_offset", inspection_vehicle::nominal::gps_x);  // GPS 天线纵向偏移 d（m）
-    imu_bias_ = declare_parameter("imu_accel_bias", 0.1);             // IMU 加速度固定偏置（m/s^2）
+    // 单独启动保留历史原始 IMU 基线。运动前端已扣偏，禁止二次扣除。
+    const bool processed = declare_parameter("use_motion_imu", false);
+    const double raw_bias = declare_parameter("imu_accel_bias", 0.1);
+    if (processed) {
+      motion_ready_ = false;
+      ready_sub_ = create_subscription<std_msgs::msg::Bool>(
+        "motion/ready", rclcpp::QoS(1).reliable().transient_local(),
+        [this](std_msgs::msg::Bool::ConstSharedPtr m) {
+          motion_ready_ = m->data;
+          if (!motion_ready_) {
+            last_imu_time_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
+          }
+        });
+    }
+    imu_bias_ = processed ? 0.0 : raw_bias;             // IMU 加速度固定偏置（m/s^2）
     process_accel_stddev_ = declare_parameter("process_accel_stddev", 0.10);  // 预测加速度噪声 σa
     process_steer_stddev_ = declare_parameter("process_steer_stddev", 0.02);  // 预测转角噪声 σδ
     command_velocity_gain_ = declare_parameter("command_velocity_gain", 0.2); // 速度指令混合增益
@@ -82,7 +97,7 @@ public:
     resample_publisher_ = create_publisher<std_msgs::msg::UInt64>("/pf/resample_count", 10);
     // ---------------- 订阅器 ----------------
     imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
-      "/imu", rclcpp::SensorDataQoS(), std::bind(&ParticleFilterNode::on_imu, this, std::placeholders::_1));
+      processed ? "motion/imu" : "/imu", rclcpp::SensorDataQoS(), std::bind(&ParticleFilterNode::on_imu, this, std::placeholders::_1));
     command_subscription_ = create_subscription<geometry_msgs::msg::Twist>(
       "/cmd_vel", 10, std::bind(&ParticleFilterNode::on_command, this, std::placeholders::_1));
     gps_subscription_ = create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
@@ -113,6 +128,7 @@ private:
   /// 由适配器限制速度与中心转角，插件同样接收转角。
   void on_command(const geometry_msgs::msg::Twist::SharedPtr message)
   {
+    if (!motion_ready_) {return;}
     // 速度作为辅助约束以低增益混入粒子速度（非真实轮速观测）
     steering_ = std::isfinite(message->angular.z) ?
       std::clamp(message->angular.z, -max_steer_, max_steer_) : 0.0;
@@ -127,15 +143,29 @@ private:
   /// /imu 回调：驱动粒子滤波预测步（100Hz）。
   void on_imu(const sensor_msgs::msg::Imu::SharedPtr message)
   {
-    const rclcpp::Time stamp(message->header.stamp);
+    if (!motion_ready_) {return;}
+    const auto clock_stamp = now().nanoseconds();
+    if (clock_stamp < last_clock_stamp_) {
+      filter_.initialize(0, 0, 0, 0,
+        get_parameter("initial_position_stddev").as_double(),
+        get_parameter("initial_yaw_stddev").as_double(),
+        get_parameter("initial_velocity_stddev").as_double());
+      last_imu_time_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
+      last_published_stamp_ = -1;
+      steering_ = 0;
+      last_command_time_ = now();
+    }
+    last_clock_stamp_ = clock_stamp;
+    const rclcpp::Time stamp(message->header.stamp, get_clock()->get_clock_type());
     // 纵向加速度无效则丢弃本帧
     if (!std::isfinite(message->linear_acceleration.x)) {return;}
     // 首帧仅记录时间锚点
     if (last_imu_time_.nanoseconds() == 0) {last_imu_time_ = stamp; return;}
     const double dt = (stamp - last_imu_time_).seconds();
-    // 拒绝非正 dt 与超长 dt（时钟跳变/数据中断），并重建时间锚点
-    if (dt <= 0.0 || dt > 0.5) {last_imu_time_ = stamp; return;}
+    // 旧帧不能把预测锚点向后拉。长间断仅更新锚点，不跨缺口外推。
+    if (dt <= 0.0) {return;}
     last_imu_time_ = stamp;
+    if (dt > 0.20) {return;}
     // 指令超时则不再使用缓存的转角，避免执行器失效后仍按旧指令预测
     double steering = (now() - last_command_time_).seconds() <= command_timeout_ ? steering_ : 0.0;
     const auto estimate = filter_.estimate();
@@ -153,6 +183,7 @@ private:
   /// /gps/local_pose 回调：GPS 观测更新 + 条件重采样。
   void on_gps(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr message)
   {
+    if (!motion_ready_) {return;}
     // 只接受 map 系观测，坐标必须有限
     if (message->header.frame_id != "map" ||
       !std::isfinite(message->pose.pose.position.x) || !std::isfinite(message->pose.pose.position.y))
@@ -187,6 +218,7 @@ private:
   ///   4) 通过 apply_log_likelihood 更新权重并条件重采样。
   void on_scan(const sensor_msgs::msg::LaserScan::SharedPtr message)
   {
+    if (!motion_ready_) {return;}
     if (!use_lidar_ || !likelihood_field_.ready()) {return;}
     // 1) 抽稀并过滤激光束（保留有限且量程内的读数）
     std::vector<std::pair<double, double>> beams;
@@ -255,6 +287,7 @@ private:
   /// wall timer 的频率可能高于时钟粒度，不能把同一 IMU 状态重复标为新估计。
   void publish_estimate()
   {
+    if (!motion_ready_) {return;}
     // 状态对应最近一次 IMU 时间；wall timer 不能把粗粒度 /clock 重复标为新估计。
     const auto stamp = last_imu_time_.nanoseconds();
     if (stamp <= 0 || stamp <= last_published_stamp_) {return;}
@@ -277,6 +310,7 @@ private:
   /// 定时发布粒子云（PoseArray），用于 RViz 可视化粒子分布。
   void publish_particles()
   {
+    if (!motion_ready_) {return;}
     geometry_msgs::msg::PoseArray output; output.header.stamp = last_imu_time_; output.header.frame_id = "map";
     output.poses.reserve(filter_.particles().size());
     for (const auto & particle : filter_.particles()) {
@@ -298,6 +332,8 @@ private:
 
   ParticleFilterCore filter_;          ///< 粒子滤波核心
   LikelihoodField likelihood_field_;   ///< 激光似然场
+  bool motion_ready_{true};
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_sub_;
   double wheelbase_{}, antenna_offset_{}, imu_bias_{0.1};
   double process_accel_stddev_{0.1}, process_steer_stddev_{0.02};
   double command_velocity_gain_{0.2}, steering_{0.0};
@@ -306,6 +342,7 @@ private:
   bool use_lidar_{false};
   int beam_step_{8};
   std::uint64_t resample_count_{0};
+  std::int64_t last_clock_stamp_{0};
   std::int64_t last_published_stamp_{-1};
   rclcpp::Time last_imu_time_{0}, last_command_time_{0};
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pose_publisher_;

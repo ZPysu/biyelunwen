@@ -1,3 +1,4 @@
+#include <std_msgs/msg/bool.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -30,7 +31,21 @@ public:
     // ---------------- 参数 ----------------
     wheelbase_ = declare_parameter("wheelbase", inspection_vehicle::nominal::wheelbase);                 // 轴距 L（m）
     offset_ = declare_parameter("gps_antenna_offset", inspection_vehicle::nominal::gps_x);          // GPS 天线偏移 d（m）
-    bias_ = declare_parameter("imu_accel_bias", 0.1);                 // IMU 加速度偏置
+    // 单独启动保留历史原始 IMU 基线。运动前端已扣偏，禁止二次扣除。
+    const bool processed = declare_parameter("use_motion_imu", false);
+    const double raw_bias = declare_parameter("imu_accel_bias", 0.1);
+    if (processed) {
+      motion_ready_ = false;
+      ready_sub_ = create_subscription<std_msgs::msg::Bool>(
+        "motion/ready", rclcpp::QoS(1).reliable().transient_local(),
+        [this](std_msgs::msg::Bool::ConstSharedPtr m) {
+          motion_ready_ = m->data;
+          if (!motion_ready_) {
+            last_imu_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
+          }
+        });
+    }
+    bias_ = processed ? 0.0 : raw_bias;                 // IMU 加速度偏置
     accel_noise_ = declare_parameter("process_accel_stddev", 0.10);   // 加速度过程噪声
     steer_noise_ = declare_parameter("process_steer_stddev", 0.02);   // 转角过程噪声
     gain_ = declare_parameter("command_velocity_gain", 0.2);          // 速度指令混合增益
@@ -61,6 +76,7 @@ public:
     // /cmd_vel：缓存目标速度与转角，并记录指令时间用于超时判断
     command_sub_ = create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 10,
       [this](geometry_msgs::msg::Twist::SharedPtr m) {
+        if (!motion_ready_) {return;}
         steering_ = std::isfinite(m->angular.z) ?
           std::clamp(m->angular.z, -max_steer_, max_steer_) : 0.0;
         // 仅限制指令先验，不以执行器限速裁剪实测速度或定位状态。
@@ -70,11 +86,12 @@ public:
         }
         last_command_ = now();
       });
-    imu_sub_ = create_subscription<sensor_msgs::msg::Imu>("/imu", rclcpp::SensorDataQoS(),
+    imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(processed ? "motion/imu" : "/imu", rclcpp::SensorDataQoS(),
       [this](sensor_msgs::msg::Imu::SharedPtr m) {on_imu(*m);});
     // /gps/local_pose：GPS 观测更新
     gps_sub_ = create_subscription<Pose>("/gps/local_pose", 10,
       [this](Pose::SharedPtr m) {
+        if (!motion_ready_) {return;}
         if (m->header.frame_id != "map" || !std::isfinite(m->pose.covariance[0])) {return;}
         filter_.update_gps(m->pose.pose.position.x, m->pose.pose.position.y,
           std::sqrt(std::max(0.0025, m->pose.covariance[0])), offset_);
@@ -103,6 +120,7 @@ private:
   /// /imu 回调：EKF 预测步。
   void on_imu(const sensor_msgs::msg::Imu & m)
   {
+    if (!motion_ready_) {return;}
     if (!std::isfinite(m.linear_acceleration.x)) {return;}
     const auto clock_stamp = now().nanoseconds();
     // 只用节点时钟回退识别新一轮仿真，单条乱序 IMU 不触发状态清空。
@@ -136,6 +154,7 @@ private:
   /// 定时发布 EKF 位姿估计与 3x3 位置/航向协方差块。
   void publish()
   {
+    if (!motion_ready_) {return;}
     if (last_imu_.nanoseconds() <= 0 || last_imu_.nanoseconds() <= published_) {return;}
     const auto e = filter_.estimate();
     Pose m;
@@ -154,6 +173,8 @@ private:
     publisher_->publish(m); published_ = last_imu_.nanoseconds();
   }
   EkfCore filter_;                                   ///< EKF 核心
+  bool motion_ready_{true};
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_sub_;
   double wheelbase_, offset_, bias_, accel_noise_, steer_noise_, gain_, timeout_, max_steer_;
   double initial_position_, initial_yaw_, initial_velocity_;
   double steering_{0};                               ///< 最近一次指令转角（rad）

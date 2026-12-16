@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <std_msgs/msg/bool.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -61,6 +62,12 @@ public:
     parameters_.slowdown_distance = declare_parameter<double>("slowdown_distance", 0.6);
     parameters_.goal_tolerance = declare_parameter<double>("goal_tolerance", 0.15);
     base_frame_ = declare_parameter<std::string>("base_frame", "base_link");
+    if (declare_parameter("wait_for_motion", false)) {
+      motion_ready_ = false;
+      ready_sub_ = create_subscription<std_msgs::msg::Bool>(
+        "motion/ready", rclcpp::QoS(1).reliable().transient_local(),
+        [this](std_msgs::msg::Bool::ConstSharedPtr m) {motion_ready_ = m->data;});
+    }
     const double frequency = declare_parameter<double>("control_frequency", 30.0);
 
     // 路径使用 transient_local QoS：先发布后启动控制器也能收到最新路径
@@ -163,7 +170,7 @@ private:
   void control_step()
   {
     // 数据未就绪：停车
-    if (!has_path_ || !has_odom_) {
+    if (!motion_ready_ || !has_path_ || !has_odom_) {
       publish_stop();
       return;
     }
@@ -216,6 +223,8 @@ private:
     lookahead_publisher_->publish(lookahead_message);
   }
 
+  bool motion_ready_{true};
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_sub_;
   PursuitParameters parameters_;          ///< 控制器参数
   std::string base_frame_;                ///< 车辆基座坐标系名
   nav_msgs::msg::Path reference_path_;    ///< 最新参考路径（原始坐标系）

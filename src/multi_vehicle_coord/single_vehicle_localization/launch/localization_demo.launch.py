@@ -81,11 +81,16 @@ def generate_launch_description():
                 'gps_noise_stddev'),
         }])
 
+    frontend = launch_ros.actions.Node(
+        package='single_vehicle_localization', executable='motion_frontend',
+        parameters=[localization_share + '/config/motion_gazebo.yaml'])
+
     particle_filter = launch_ros.actions.Node(
         package='single_vehicle_localization',
         executable='particle_filter_node',
         parameters=[localization_yaml, {
             'use_sim_time': True,
+            'use_motion_imu': True,
             'particle_count': launch.substitutions.LaunchConfiguration(
                 'particle_count'),
             'random_seed': launch.substitutions.LaunchConfiguration('random_seed'),
@@ -94,7 +99,7 @@ def generate_launch_description():
 
     controller = launch_ros.actions.Node(
         package='pure_pursuit_controller', executable='pure_pursuit_node',
-        parameters=[{'use_sim_time': True}])
+        parameters=[{'use_sim_time': True, 'wait_for_motion': True}])
     path_publisher = launch_ros.actions.Node(
         package='pure_pursuit_controller', executable='demo_path_publisher.py',
         parameters=[{
@@ -122,5 +127,5 @@ def generate_launch_description():
         condition=IfCondition(launch.substitutions.LaunchConfiguration('rviz')))
 
     return launch.LaunchDescription(arguments + [
-        vehicle, map_to_odom, map_publisher, gps_converter, particle_filter,
+        vehicle, map_to_odom, map_publisher, gps_converter, frontend, particle_filter,
         controller, path_publisher, metrics, rviz])
