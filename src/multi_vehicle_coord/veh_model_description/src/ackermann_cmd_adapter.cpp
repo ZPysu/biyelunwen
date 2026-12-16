@@ -1,11 +1,12 @@
 #include <algorithm>
+#include "veh_model_description/limits.hpp"
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 
 #include "geometry_msgs/msg/twist.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "veh_model_description/ackermann_math.hpp"
 
 using namespace std::chrono_literals;
 
@@ -17,10 +18,22 @@ public:
   AckermannCmdAdapter()
   : Node("ackermann_cmd_adapter"), last_command_time_(this->now())
   {
-    wheelbase_ = declare_parameter<double>("wheelbase", 0.4);
-    max_steer_ = declare_parameter<double>("max_steer", 0.5236);
-    max_speed_ = declare_parameter<double>("max_speed", 5.0);
+    namespace cfg = inspection_vehicle::physical;
+    // 保留旧 ROS 参数名。仅适配器的 max_steer 表示单轮机械角，track 为前轮距。
+    const double wheelbase = declare_parameter<double>("wheelbase", cfg::wheelbase);
+    const double track = declare_parameter<double>("track", cfg::front_track);
+    max_steer_ = declare_parameter<double>("max_steer", cfg::inner_limit);
+    max_speed_ = declare_parameter<double>("max_speed", cfg::speed);
     command_timeout_ = declare_parameter<double>("command_timeout", 0.5);
+    if (!(wheelbase > 0 && track > 0 && max_steer_ > 0 && max_steer_ <= cfg::inner_limit &&
+      max_speed_ > 0 && max_speed_ <= cfg::speed && command_timeout_ > 0) ||
+      !std::isfinite(wheelbase + track + command_timeout_))
+    {
+      throw std::invalid_argument("底盘几何、速度或超时参数超出模型范围");
+    }
+    // 内侧车轮最先到达关节限位，换算成后轴中心最小半径再限制等效转角。
+    max_steer_ = std::min(inspection_vehicle::max_center(),
+      inspection_vehicle::center_limit(wheelbase, track, max_steer_));
     input_ = create_subscription<geometry_msgs::msg::Twist>(
       "/cmd_vel", 10,
       std::bind(&AckermannCmdAdapter::command_callback, this, std::placeholders::_1));
@@ -43,16 +56,20 @@ private:
 
   void publish_command()
   {
-    const bool expired = (now() - last_command_time_).seconds() > command_timeout_;
-    const double velocity = expired ? 0.0 : linear_velocity_;
-    const double steering = expired ? 0.0 : steering_angle_;
+    const double age = (now() - last_command_time_).seconds();
+    if (age < 0.0 || age > command_timeout_) {
+      linear_velocity_ = steering_angle_ = 0.0;
+    }
+    const double steering = steering_angle_;
+    const double limit = inspection_vehicle::command_limit(steering);
+    const double velocity = std::clamp(linear_velocity_, -limit, limit);
     geometry_msgs::msg::Twist command;
     command.linear.x = velocity;
-    command.angular.z = steering_to_yaw_rate(velocity, steering, wheelbase_, max_steer_);
+    // 内外话题统一为物理前轮等效转角，倒车时保持转向方向。
+    command.angular.z = steering;
     output_->publish(command);
   }
 
-  double wheelbase_;
   double max_steer_;
   double max_speed_;
   double command_timeout_;

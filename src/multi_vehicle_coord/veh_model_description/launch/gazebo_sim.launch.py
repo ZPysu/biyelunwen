@@ -47,7 +47,7 @@ def generate_launch_description():
         name='steering_pid_d', default_value='0.10',
         description='Ackermann 转向 PID 微分增益')
     action_declare_velocity_pid_p = launch.actions.DeclareLaunchArgument(
-        name='linear_velocity_pid_p', default_value='5.0',
+        name='linear_velocity_pid_p', default_value='0.2',
         description='Ackermann 线速度 PID 比例增益')
     action_declare_velocity_pid_d = launch.actions.DeclareLaunchArgument(
         name='linear_velocity_pid_d', default_value='0.0',
@@ -69,14 +69,13 @@ def generate_launch_description():
              launch.substitutions.LaunchConfiguration('linear_velocity_pid_d')]),
         value_type=str)
 
-    # 转角语义适配：外部 angular.z 为目标转角，插件内部接收车体角速度
+    # 内外 angular.z 均为等效中心转角（rad），几何和上限来自车型配置
     ackermann_adapter_node = launch_ros.actions.Node(
         package='veh_model_description',
         executable='ackermann_cmd_adapter',
         name='ackermann_cmd_adapter',
         output='screen',
-        parameters=[{'wheelbase': 0.4, 'max_steer': 0.5236,
-                     'max_speed': 5.0, 'command_timeout': 0.5}],
+        parameters=[{'use_sim_time': True, 'command_timeout': 0.5}],
     )
 
     # robot_state_publisher: 发布 TF

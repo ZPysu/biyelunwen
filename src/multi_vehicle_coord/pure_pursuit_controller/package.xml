@@ -19,7 +19,7 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rviz2</exec_depend>
-  <exec_depend>veh_model_description</exec_depend>
+  <depend>veh_model_description</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>launch_testing</test_depend>

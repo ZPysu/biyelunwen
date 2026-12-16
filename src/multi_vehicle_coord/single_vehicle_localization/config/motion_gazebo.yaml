@@ -1,0 +1,15 @@
+motion_frontend:
+  ros__parameters:
+    use_sim_time: true
+    remove_gravity: true
+    stationary_seconds: 1.0
+    min_samples: 80
+    rear_left: rear_left_joint
+    rear_right: rear_right_joint
+    # 后轮距、有效轮径和门控默认来自 inspection_vehicle.yaml，可按标定覆盖
+    # 新底盘保留仿真速度门控，停用旧比例校正。wheel_sigma 暂沿用保守值。
+    simulation_profile: true
+    scale_low: 1.0
+    scale_normal: 1.0
+    scale_turn: 1.0
+    wheel_sigma: 0.031

@@ -4,7 +4,7 @@
 
     <!-- ================================================================
       Camera 传感器 link 定义
-      安装位置：前挡风玻璃中央，光轴平行于地面，略向前倾
+      安装位置：前脸中央，光轴水平向前
       依据：模块一技术文档 §3.2 Camera 安装规范
       含 camera_link + camera_optical_link（ROS 光学坐标系惯例：z前 x右 y下）
       TODO: 相机安装位置、FOV 待定
@@ -13,7 +13,7 @@
         <!-- ===== 相机本体 ===== -->
         <link name="camera_link">
             <visual>
-                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <origin xyz="-0.01 0 0" rpy="0 0 0"/>
                 <geometry>
                     <box size="0.02 0.10 0.02"/>
                 </geometry>
@@ -22,15 +22,15 @@
                 </material>
             </visual>
             <collision>
-                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <origin xyz="-0.01 0 0" rpy="0 0 0"/>
                 <geometry>
                     <box size="0.02 0.10 0.02"/>
                 </geometry>
             </collision>
-            <xacro:box_inertia m="0.01" w="0.02" d="0.02" h="0.10"/>
+            <xacro:box_inertia m="0.01" w="0.02" d="0.10" h="0.02" origin_xyz="-0.01 0 0"/>
         </link>
 
-        <!-- ===== 光学坐标系: z前/x右/y下，需从 camera_link 旋转 -90°pitch -90°yaw ===== -->
+        <!-- ===== 光学坐标系: z前/x右/y下，需从 camera_link 旋转 -90°roll -90°yaw ===== -->
         <link name="camera_optical_link"/>
 
         <joint name="camera_optical_joint" type="fixed">

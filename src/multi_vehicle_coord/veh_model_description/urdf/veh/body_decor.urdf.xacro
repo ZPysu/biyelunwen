@@ -1,253 +1,194 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-
-    <!-- ================================================================
-      车身外观装饰件（实验室白配色）
-      设计原则：
-        1. 全部为纯 visual 元素：无 collision、无 inertial，
-           Gazebo 会将无质量子连杆并入父连杆，物理/运动学零影响
-        2. 所有坐标相对 base_link（后轴中心，离地 0.16m）
-        3. 造型方案：皮卡车风格 — 前引擎盖 + 座舱 + 后甲板（LiDAR 位于后甲板）
-           传感器安装位置（技术文档定义）保持不变，装饰件避让传感器
-
-      布局参考（绝对坐标，地面 z=0）：
-        车身主体  x∈[-0.1,+0.5]  z∈[0.10,0.22]（原有白色箱体）
-        座舱      x∈[+0.04,+0.28] z∈[0.22,0.31]
-        挡风玻璃  座舱前壁，略后倾
-        LiDAR     x=0 后甲板（避让座舱）
-        Camera    x=0.3 引擎盖前端（挡风玻璃前方）
-
-      ============= 可调参数一览（修改处用 ◆ 标记） =============
-      ◆ 座舱尺寸/位置、玻璃倾角、保险杠、车灯、条纹颜色等
-    ================================================================ -->
-
+    <!-- 封闭式巡检车。按材质分组，固定件不增加质量；承力和碰撞件见 basecar。 -->
+    <xacro:macro name="trim" params="paint xyz size rpy:='0 0 0'">
+        <visual>
+            <origin xyz="${xyz}" rpy="${rpy}"/>
+            <geometry><box size="${size}"/></geometry>
+            <material name="${paint}"/>
+        </visual>
+    </xacro:macro>
+    <xacro:macro name="disc" params="paint xyz r h rpy:='0 0 0'">
+        <visual>
+            <origin xyz="${xyz}" rpy="${rpy}"/>
+            <geometry><cylinder length="${h}" radius="${r}"/></geometry>
+            <material name="${paint}"/>
+        </visual>
+    </xacro:macro>
+    <material name="White"><color rgba=".93 .95 .98 1"/></material>
+    <material name="DarkGrey"><color rgba=".12 .16 .20 1"/></material>
+    <material name="Black"><color rgba=".025 .038 .054 1"/></material>
+    <material name="Grey"><color rgba=".57 .63 .69 1"/></material>
+    <material name="Red"><color rgba=".83 .06 .055 1"/></material>
+    <material name="WhiteGlow"><color rgba=".85 .97 1 1"/></material>
+    <material name="Orange"><color rgba="1 .46 .04 1"/></material>
+    <material name="RedGlow"><color rgba="1 .075 .04 1"/></material>
     <xacro:macro name="body_decor_xacro">
-
-        <!-- ===== 车身上部装饰（固定在 base_link） ===== -->
         <link name="body_decor_link">
-
-            <!-- ◆ 座舱：白色，位于前后轴之间偏后，避让 x=0 处的 LiDAR 支架 -->
-            <visual>
-                <origin xyz="0.16 0 0.105" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.24 0.25 0.09"/>
-                </geometry>
-                <material name="cabin_white">
-                    <color rgba="0.92 0.92 0.94 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 车顶盖板：略宽于座舱，形成顶棚边缘 -->
-            <visual>
-                <origin xyz="0.155 0 0.154" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.26 0.265 0.008"/>
-                </geometry>
-                <material name="cabin_white">
-                    <color rgba="0.92 0.92 0.94 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 前挡风玻璃：座舱前壁，后倾 0.18rad -->
-            <visual>
-                <origin xyz="0.287 0 0.105" rpy="0 -0.18 0"/>
-                <geometry>
-                    <box size="0.006 0.22 0.075"/>
-                </geometry>
-                <material name="glass_black">
-                    <color rgba="0.08 0.08 0.10 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 后窗：座舱后壁，前倾 0.18rad -->
-            <visual>
-                <origin xyz="0.037 0 0.105" rpy="0 0.18 0"/>
-                <geometry>
-                    <box size="0.006 0.20 0.065"/>
-                </geometry>
-                <material name="glass_black">
-                    <color rgba="0.08 0.08 0.10 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 侧窗 ×2 -->
-            <visual>
-                <origin xyz="0.16 0.126 0.11" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.16 0.006 0.05"/>
-                </geometry>
-                <material name="glass_black">
-                    <color rgba="0.08 0.08 0.10 1.0"/>
-                </material>
-            </visual>
-            <visual>
-                <origin xyz="0.16 -0.126 0.11" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.16 0.006 0.05"/>
-                </geometry>
-                <material name="glass_black">
-                    <color rgba="0.08 0.08 0.10 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 前保险杠：深灰 -->
-            <visual>
-                <origin xyz="0.505 0 -0.075" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.035 0.31 0.045"/>
-                </geometry>
-                <material name="bumper_gray">
-                    <color rgba="0.22 0.22 0.24 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 后保险杠：深灰 -->
-            <visual>
-                <origin xyz="-0.105 0 -0.075" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.035 0.31 0.045"/>
-                </geometry>
-                <material name="bumper_gray">
-                    <color rgba="0.22 0.22 0.24 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 前格栅：深灰薄片 -->
-            <visual>
-                <origin xyz="0.503 0 -0.035" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.006 0.16 0.03"/>
-                </geometry>
-                <material name="bumper_gray">
-                    <color rgba="0.15 0.15 0.16 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 前大灯 ×2：暖白圆柱，轴向朝 x -->
-            <visual>
-                <origin xyz="0.503 0.095 -0.015" rpy="0 ${pi/2} 0"/>
-                <geometry>
-                    <cylinder length="0.008" radius="0.014"/>
-                </geometry>
-                <material name="headlight">
-                    <color rgba="1.0 0.92 0.55 1.0"/>
-                </material>
-            </visual>
-            <visual>
-                <origin xyz="0.503 -0.095 -0.015" rpy="0 ${pi/2} 0"/>
-                <geometry>
-                    <cylinder length="0.008" radius="0.014"/>
-                </geometry>
-                <material name="headlight">
-                    <color rgba="1.0 0.92 0.55 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 尾灯 ×2：红色 -->
-            <visual>
-                <origin xyz="-0.103 0.105 -0.015" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.006 0.045 0.022"/>
-                </geometry>
-                <material name="taillight">
-                    <color rgba="0.85 0.10 0.10 1.0"/>
-                </material>
-            </visual>
-            <visual>
-                <origin xyz="-0.103 -0.105 -0.015" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.006 0.045 0.022"/>
-                </geometry>
-                <material name="taillight">
-                    <color rgba="0.85 0.10 0.10 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 车身红色装饰条 ×2（实验室白配色点缀） -->
-            <visual>
-                <origin xyz="0.2 0.152 -0.02" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.58 0.004 0.025"/>
-                </geometry>
-                <material name="stripe_red">
-                    <color rgba="0.80 0.15 0.15 1.0"/>
-                </material>
-            </visual>
-            <visual>
-                <origin xyz="0.2 -0.152 -0.02" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.58 0.004 0.025"/>
-                </geometry>
-                <material name="stripe_red">
-                    <color rgba="0.80 0.15 0.15 1.0"/>
-                </material>
-            </visual>
-
-            <!-- ◆ 后视镜 ×2：深灰小方块，座舱前角 -->
-            <visual>
-                <origin xyz="0.29 0.145 0.13" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.018 0.012 0.018"/>
-                </geometry>
-                <material name="bumper_gray">
-                    <color rgba="0.22 0.22 0.24 1.0"/>
-                </material>
-            </visual>
-            <visual>
-                <origin xyz="0.29 -0.145 0.13" rpy="0 0 0"/>
-                <geometry>
-                    <box size="0.018 0.012 0.018"/>
-                </geometry>
-                <material name="bumper_gray">
-                    <color rgba="0.22 0.22 0.24 1.0"/>
-                </material>
-            </visual>
+            <xacro:trim paint="White" xyz="0.106 0 0.152" size="0.302 0.27 0.012"/>
+            <xacro:trim paint="White" xyz="0.12 0 0.065" size="0.408 0.276 0.01"/>
+            <xacro:trim paint="White" xyz="0.416 0 0.063" size="0.158 0.26 0.006"/>
+            <xacro:disc paint="White" xyz="0 0 0.222" r="0.022" h="0.004"/>
+            <xacro:trim paint="White" xyz="-0.058 -0.126 0.108" size="0.014 0.013 0.09" rpy="0 0.44 0"/>
+            <xacro:trim paint="White" xyz="0.28 -0.126 0.108" size="0.014 0.013 0.111" rpy="0 -0.826 0"/>
+            <xacro:trim paint="White" xyz="-0.033 -0.127 0.107" size="0.023 0.011 0.081"/>
+            <xacro:trim paint="White" xyz="0.24 -0.127 0.108" size="0.022 0.01 0.08"/>
+            <xacro:trim paint="White" xyz="0.205 -0.151 0.023" size="0.193 0.002 0.066"/>
+            <xacro:trim paint="White" xyz="-0.058 0.126 0.108" size="0.014 0.013 0.09" rpy="0 0.44 0"/>
+            <xacro:trim paint="White" xyz="0.28 0.126 0.108" size="0.014 0.013 0.111" rpy="0 -0.826 0"/>
+            <xacro:trim paint="White" xyz="-0.033 0.127 0.107" size="0.023 0.011 0.081"/>
+            <xacro:trim paint="White" xyz="0.24 0.127 0.108" size="0.022 0.01 0.08"/>
+            <xacro:trim paint="White" xyz="0.205 0.151 0.023" size="0.193 0.002 0.066"/>
         </link>
-
-        <joint name="base_to_body_decor" type="fixed">
-            <parent link="base_link"/>
-            <child link="body_decor_link"/>
-            <origin xyz="0 0 0" rpy="0 0 0"/>
-        </joint>
-
-        <!-- ===== 轮毂装饰盖（随车轮转动/转向） =====
-             每个车轮一个无质量子连杆，银色轮毂 + 深色中心盖
-             left 系列外侧为 +y，right 系列外侧为 -y -->
-        <xacro:macro name="wheel_hubcap" params="wheel_name side">
-            <link name="${wheel_name}_hub">
-                <visual>
-                    <origin xyz="0 ${0.018*side} 0" rpy="${pi/2} 0 0"/>
-                    <geometry>
-                        <cylinder length="0.008" radius="0.045"/>
-                    </geometry>
-                    <material name="hub_silver">
-                        <color rgba="0.75 0.75 0.78 1.0"/>
-                    </material>
-                </visual>
-                <visual>
-                    <origin xyz="0 ${0.021*side} 0" rpy="${pi/2} 0 0"/>
-                    <geometry>
-                        <cylinder length="0.006" radius="0.014"/>
-                    </geometry>
-                    <material name="hub_center">
-                        <color rgba="0.25 0.25 0.27 1.0"/>
-                    </material>
-                </visual>
-            </link>
-            <joint name="${wheel_name}_hub_joint" type="fixed">
-                <parent link="${wheel_name}"/>
-                <child link="${wheel_name}_hub"/>
-                <origin xyz="0 0 0" rpy="0 0 0"/>
-            </joint>
-            <gazebo reference="${wheel_name}_hub">
-                <material>Gazebo/Grey</material>
-            </gazebo>
-        </xacro:macro>
-
-        <xacro:wheel_hubcap wheel_name="front_left_wheel" side="1"/>
-        <xacro:wheel_hubcap wheel_name="front_right_wheel" side="-1"/>
-        <xacro:wheel_hubcap wheel_name="rear_left_wheel" side="1"/>
-        <xacro:wheel_hubcap wheel_name="rear_right_wheel" side="-1"/>
-
+        <joint name="body_decor_link_fixed" type="fixed"><parent link="base_link"/><child link="body_decor_link"/></joint>
+        <gazebo reference="body_decor_link"><material>Gazebo/White</material></gazebo>
+        <link name="trim_DarkGrey">
+            <!-- 斜窗下的侧窗角区，外缘收在前后立柱内。 -->
+            <xacro:trim paint="DarkGrey" xyz="0.25550 0 0.100246" size="0.007 0.25 0.060491"/>
+            <xacro:trim paint="DarkGrey" xyz="0.26250 0 0.097033" size="0.007 0.25 0.054065"/>
+            <xacro:trim paint="DarkGrey" xyz="0.26950 0 0.093820" size="0.007 0.25 0.047639"/>
+            <xacro:trim paint="DarkGrey" xyz="0.27650 0 0.090607" size="0.007 0.25 0.041213"/>
+            <xacro:trim paint="DarkGrey" xyz="0.28350 0 0.087394" size="0.007 0.25 0.034787"/>
+            <xacro:trim paint="DarkGrey" xyz="0.29050 0 0.084181" size="0.007 0.25 0.028361"/>
+            <xacro:trim paint="DarkGrey" xyz="0.29750 0 0.080968" size="0.007 0.25 0.021935"/>
+            <xacro:trim paint="DarkGrey" xyz="0.30450 0 0.077755" size="0.007 0.25 0.015509"/>
+            <xacro:trim paint="DarkGrey" xyz="0.31150 0 0.074542" size="0.007 0.25 0.009083"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.04250 0 0.105461" size="0.005 0.25 0.070922"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.04750 0 0.100151" size="0.005 0.25 0.060302"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.05250 0 0.094841" size="0.005 0.25 0.049682"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.05750 0 0.089531" size="0.005 0.25 0.039062"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.06250 0 0.084221" size="0.005 0.25 0.028442"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.06750 0 0.078911" size="0.005 0.25 0.017822"/>
+            <xacro:trim paint="DarkGrey" xyz="0.106 0 0.108" size="0.292 0.252 0.076"/>
+            <xacro:trim paint="DarkGrey" xyz="0.28 0 0.108" size="0.008 0.25 0.105" rpy="0 -0.826 0"/>
+            <xacro:trim paint="DarkGrey" xyz="-0.058 0 0.108" size="0.008 0.25 0.086" rpy="0 0.44 0"/>
+            <xacro:disc paint="DarkGrey" xyz="0 0 0.163" r="0.031" h="0.01"/>
+            <xacro:disc paint="DarkGrey" xyz="0 0 0.198" r="0.024" h="0.004"/>
+            <xacro:disc paint="DarkGrey" xyz="0 0 -0.08" r="0.011" h="0.3" rpy="1.570796 0 0"/>
+            <xacro:trim paint="DarkGrey" xyz="0 0 -0.052" size="0.026 0.127 0.047"/>
+            <xacro:disc paint="DarkGrey" xyz="0.4 0 -0.08" r="0.011" h="0.3" rpy="1.570796 0 0"/>
+            <xacro:trim paint="DarkGrey" xyz="0.4 0 -0.052" size="0.026 0.127 0.047"/>
+        </link>
+        <joint name="trim_DarkGrey_fixed" type="fixed"><parent link="base_link"/><child link="trim_DarkGrey"/></joint>
+        <gazebo reference="trim_DarkGrey"><material>Gazebo/DarkGrey</material></gazebo>
+        <link name="trim_Black">
+            <xacro:trim paint="Black" xyz="-0.11 0 -0.044" size="0.02 0.306 0.042"/>
+            <xacro:trim paint="Black" xyz="0.51 0 -0.044" size="0.02 0.306 0.042"/>
+            <xacro:trim paint="Black" xyz="0.502 0 0" size="0.004 0.176 0.042"/>
+            <xacro:trim paint="Black" xyz="-0.102 0 0.02" size="0.004 0.282 0.042"/>
+            <xacro:trim paint="Black" xyz="0.521 0 -0.044" size="0.002 0.16 0.029"/>
+            <xacro:trim paint="Black" xyz="0.511 0 0.035" size="0.016 0.112 0.026"/>
+            <xacro:disc paint="Black" xyz="0.5195 -0.038 0.035" r="0.0045" h="0.001" rpy="0 1.570796 0"/>
+            <xacro:disc paint="Black" xyz="0.5195 0 0.035" r="0.0045" h="0.001" rpy="0 1.570796 0"/>
+            <xacro:disc paint="Black" xyz="0.5195 0.038 0.035" r="0.0045" h="0.001" rpy="0 1.570796 0"/>
+            <xacro:trim paint="Black" xyz="0.051 -0.127 0.108" size="0.011 0.009 0.078"/>
+            <xacro:trim paint="Black" xyz="0.142 -0.127 0.108" size="0.011 0.009 0.078"/>
+            <xacro:trim paint="Black" xyz="0.2 -0.153 -0.049" size="0.224 0.011 0.024"/>
+            <xacro:trim paint="Black" xyz="0.2 -0.1535 0.004" size="0.002 0.002 0.1"/>
+            <xacro:trim paint="Black" xyz="0.128 -0.154 0.038" size="0.027 0.004 0.006"/>
+            <xacro:trim paint="Black" xyz="0.224 -0.154 0.038" size="0.027 0.004 0.006"/>
+            <xacro:trim paint="Black" xyz="0.273 -0.14 0.084" size="0.013 0.046 0.009"/>
+            <xacro:trim paint="Black" xyz="0.271 -0.162 0.095" size="0.024 0.025 0.027"/>
+            <xacro:trim paint="Black" xyz="0.503 -0.116 0.023" size="0.006 0.062 0.041"/>
+            <xacro:trim paint="Black" xyz="0 -0.152 0.018" size="0.18 0.006 0.012"/>
+            <xacro:trim paint="Black" xyz="-0.095 -0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.095 -0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.4 -0.152 0.018" size="0.18 0.006 0.012"/>
+            <xacro:trim paint="Black" xyz="0.305 -0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.495 -0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.051 0.127 0.108" size="0.011 0.009 0.078"/>
+            <xacro:trim paint="Black" xyz="0.142 0.127 0.108" size="0.011 0.009 0.078"/>
+            <xacro:trim paint="Black" xyz="0.2 0.153 -0.049" size="0.224 0.011 0.024"/>
+            <xacro:trim paint="Black" xyz="0.2 0.1535 0.004" size="0.002 0.002 0.1"/>
+            <xacro:trim paint="Black" xyz="0.128 0.154 0.038" size="0.027 0.004 0.006"/>
+            <xacro:trim paint="Black" xyz="0.224 0.154 0.038" size="0.027 0.004 0.006"/>
+            <xacro:trim paint="Black" xyz="0.273 0.14 0.084" size="0.013 0.046 0.009"/>
+            <xacro:trim paint="Black" xyz="0.271 0.162 0.095" size="0.024 0.025 0.027"/>
+            <xacro:trim paint="Black" xyz="0.503 0.116 0.023" size="0.006 0.062 0.041"/>
+            <xacro:trim paint="Black" xyz="0 0.152 0.018" size="0.18 0.006 0.012"/>
+            <xacro:trim paint="Black" xyz="-0.095 0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.095 0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.4 0.152 0.018" size="0.18 0.006 0.012"/>
+            <xacro:trim paint="Black" xyz="0.305 0.152 -0.024" size="0.01 0.006 0.084"/>
+            <xacro:trim paint="Black" xyz="0.495 0.152 -0.024" size="0.01 0.006 0.084"/>
+        </link>
+        <joint name="trim_Black_fixed" type="fixed"><parent link="base_link"/><child link="trim_Black"/></joint>
+        <gazebo reference="trim_Black"><material>Gazebo/Black</material></gazebo>
+        <link name="trim_Grey">
+            <xacro:trim paint="Grey" xyz="0.505 0 -0.012" size="0.002 0.16 0.002"/>
+            <xacro:trim paint="Grey" xyz="0.505 0 -0.004" size="0.002 0.16 0.002"/>
+            <xacro:trim paint="Grey" xyz="0.505 0 0.004" size="0.002 0.16 0.002"/>
+            <xacro:trim paint="Grey" xyz="0.505 0 0.012" size="0.002 0.16 0.002"/>
+            <xacro:trim paint="Grey" xyz="0.523 0 -0.053" size="0.004 0.185 0.007"/>
+            <xacro:trim paint="Grey" xyz="-0.122 0 -0.051" size="0.004 0.185 0.009"/>
+            <xacro:trim paint="Grey" xyz="-0.105 0 0.013" size="0.003 0.086 0.024"/>
+            <xacro:disc paint="Grey" xyz="0.5185 -0.038 0.035" r="0.007" h="0.002" rpy="0 1.570796 0"/>
+            <xacro:disc paint="Grey" xyz="0.5185 0 0.035" r="0.007" h="0.002" rpy="0 1.570796 0"/>
+            <xacro:disc paint="Grey" xyz="0.5185 0.038 0.035" r="0.007" h="0.002" rpy="0 1.570796 0"/>
+        </link>
+        <joint name="trim_Grey_fixed" type="fixed"><parent link="base_link"/><child link="trim_Grey"/></joint>
+        <gazebo reference="trim_Grey"><material>Gazebo/Grey</material></gazebo>
+        <link name="trim_Red">
+            <xacro:trim paint="Red" xyz="0.2 -0.153 -0.021" size="0.215 0.004 0.018"/>
+            <xacro:trim paint="Red" xyz="0.2 -0.153 -0.007" size="0.215 0.004 0.004"/>
+            <xacro:trim paint="Red" xyz="0.2 -0.161 -0.059" size="0.223 0.023 0.007"/>
+            <xacro:trim paint="Red" xyz="0.27 -0.162 0.109" size="0.026 0.026 0.006"/>
+            <xacro:trim paint="Red" xyz="0.2 0.153 -0.021" size="0.215 0.004 0.018"/>
+            <xacro:trim paint="Red" xyz="0.2 0.153 -0.007" size="0.215 0.004 0.004"/>
+            <xacro:trim paint="Red" xyz="0.2 0.161 -0.059" size="0.223 0.023 0.007"/>
+            <xacro:trim paint="Red" xyz="0.27 0.162 0.109" size="0.026 0.026 0.006"/>
+        </link>
+        <joint name="trim_Red_fixed" type="fixed"><parent link="base_link"/><child link="trim_Red"/></joint>
+        <gazebo reference="trim_Red"><material>Gazebo/Red</material></gazebo>
+        <link name="trim_WhiteGlow">
+            <xacro:trim paint="WhiteGlow" xyz="0.507 -0.115 0.032" size="0.004 0.053 0.009"/>
+            <xacro:trim paint="WhiteGlow" xyz="0.507 -0.134 0.019" size="0.004 0.01 0.019"/>
+            <xacro:trim paint="WhiteGlow" xyz="0.521 -0.12 -0.043" size="0.003 0.028 0.009"/>
+            <xacro:trim paint="WhiteGlow" xyz="0.507 0.115 0.032" size="0.004 0.053 0.009"/>
+            <xacro:trim paint="WhiteGlow" xyz="0.507 0.134 0.019" size="0.004 0.01 0.019"/>
+            <xacro:trim paint="WhiteGlow" xyz="0.521 0.12 -0.043" size="0.003 0.028 0.009"/>
+        </link>
+        <joint name="trim_WhiteGlow_fixed" type="fixed"><parent link="base_link"/><child link="trim_WhiteGlow"/></joint>
+        <gazebo reference="trim_WhiteGlow"><material>Gazebo/WhiteGlow</material></gazebo>
+        <link name="trim_RedGlow">
+            <xacro:trim paint="RedGlow" xyz="-0.106 -0.109 0.025" size="0.006 0.055 0.014"/>
+            <xacro:trim paint="RedGlow" xyz="-0.106 -0.131 0.007" size="0.006 0.011 0.026"/>
+            <xacro:trim paint="RedGlow" xyz="-0.106 0.109 0.025" size="0.006 0.055 0.014"/>
+            <xacro:trim paint="RedGlow" xyz="-0.106 0.131 0.007" size="0.006 0.011 0.026"/>
+        </link>
+        <joint name="trim_RedGlow_fixed" type="fixed"><parent link="base_link"/><child link="trim_RedGlow"/></joint>
+        <gazebo reference="trim_RedGlow"><material>Gazebo/RedGlow</material></gazebo>
+        <link name="trim_Orange">
+            <xacro:trim paint="Orange" xyz="0.507 -0.105 0.013" size="0.004 0.026 0.006"/>
+            <xacro:trim paint="Orange" xyz="-0.106 -0.103 0.01" size="0.006 0.032 0.006"/>
+            <xacro:trim paint="Orange" xyz="0.507 0.105 0.013" size="0.004 0.026 0.006"/>
+            <xacro:trim paint="Orange" xyz="-0.106 0.103 0.01" size="0.006 0.032 0.006"/>
+        </link>
+        <joint name="trim_Orange_fixed" type="fixed"><parent link="base_link"/><child link="trim_Orange"/></joint>
+        <gazebo reference="trim_Orange"><material>Gazebo/Orange</material></gazebo>
+        <xacro:wheel_face wheel="front_left_wheel" side="1"/>
+        <xacro:wheel_face wheel="front_right_wheel" side="-1"/>
+        <xacro:wheel_face wheel="rear_left_wheel" side="1"/>
+        <xacro:wheel_face wheel="rear_right_wheel" side="-1"/>
+    </xacro:macro>
+    <xacro:macro name="wheel_face" params="wheel side">
+        <link name="${wheel}_hub">
+            <xacro:disc paint="Grey" xyz="0 ${side*0.021} 0" r="0.053" h="0.002" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Grey" xyz="0 ${side*0.025} 0" r="0.014" h="0.005" rpy="${pi/2} 0 0"/>
+        </link>
+        <joint name="${wheel}_hub_fixed" type="fixed"><parent link="${wheel}"/><child link="${wheel}_hub"/></joint>
+        <gazebo reference="${wheel}_hub"><material>Gazebo/Grey</material></gazebo>
+        <link name="${wheel}_vents">
+            <xacro:disc paint="Black" xyz="0.036000 ${side*0.0225} 0.000000" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="0.025456 ${side*0.0225} 0.025456" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="0.000000 ${side*0.0225} 0.036000" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="-0.025456 ${side*0.0225} 0.025456" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="-0.036000 ${side*0.0225} 0.000000" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="-0.025456 ${side*0.0225} -0.025456" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="-0.000000 ${side*0.0225} -0.036000" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+            <xacro:disc paint="Black" xyz="0.025456 ${side*0.0225} -0.025456" r="0.010" h="0.001" rpy="${pi/2} 0 0"/>
+        </link>
+        <joint name="${wheel}_vents_fixed" type="fixed"><parent link="${wheel}"/><child link="${wheel}_vents"/></joint>
+        <gazebo reference="${wheel}_vents"><material>Gazebo/Black</material></gazebo>
     </xacro:macro>
 </robot>

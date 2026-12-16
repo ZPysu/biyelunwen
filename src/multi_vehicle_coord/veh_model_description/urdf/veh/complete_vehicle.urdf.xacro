@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="thesis_vehicle">
+    <xacro:property name="profile_file" value="$(find veh_model_description)/config/inspection_vehicle.yaml"/>
+    <xacro:property name="car" value="${xacro.load_yaml(profile_file).physical}"/>
+    <xacro:property name="wheel_z" value="${car.radius - car.base_height}"/>
     <xacro:arg name="gps_noise_stddev" default="2.0"/>
     <xacro:arg name="steering_pid_p" default="5.0"/>
     <xacro:arg name="steering_pid_d" default="0.10"/>
-    <xacro:arg name="linear_velocity_pid_p" default="5.0"/>
+    <xacro:arg name="linear_velocity_pid_p" default="0.2"/>
     <xacro:arg name="linear_velocity_pid_d" default="0.0"/>
 
     <!-- ================================================================
       complete_vehicle.urdf.xacro — 论文车辆主组装文件
       参考：akm_ws complete_vehicle.urdf.xacro
-      TF 树：map → odom → base_footprint → base_link(后轴中心)
+      TF 树：map → odom → base_footprint → base_link(后轴中心正上方 0.08 m)
                                           ├── imu_link
                                           ├── lidar_support_link → lidar_link
                                           ├── camera_link → camera_optical_link
@@ -29,33 +32,33 @@
       ║  ◆ length=0.6    车身长(m)                                    ║
       ║  ◆ width=0.3     车身宽(m)                                    ║
       ║  ◆ height=0.12   车身高(m)                                    ║
-      ║  ◆ mass=2        整车质量(kg)                                 ║
-      ║  ◆ base_z=0.16   后轴离地高(m) = 轮心偏移+轮半径              ║
-      ║  ◆ body_offset=0.2 车身箱体前移量(m)，箱体覆盖 x∈[-0.1,+0.5]  ║
-      ║    后悬0.1/前悬0.1，base_link 原点=后轴中心保持不变            ║
-      ║  ◆ 外观装饰见 body_decor.urdf.xacro（纯visual，皮卡风格，      ║
+      ║  ◆ mass=2        主箱体质量(kg)                                 ║
+      ║  ◆ base_z=0.16   参考点高度(m) = 轮心偏移+轮半径              ║
+      ║  ◆ body_offset=0.2 车身包络前移量(m)，箱体覆盖 x∈[-0.1,+0.5]  ║
+      ║    后悬0.1/前悬0.1，base_link 原点=后轴中心正上方 0.08 m保持不变            ║
+      ║  ◆ 外观装饰见 body_decor.urdf.xacro（纯visual，巡检车风格，      ║
       ║    座舱/挡风/保险杠/车灯/轮毂盖，实验室白+红色点缀）           ║
       ╠════════════════════════════════════════════════════════════════╣
       ║  二、车轮 (left_front_wheel.urdf.xacro)                       ║
       ║  ◆ 轮半径=0.08m  轮宽=0.04m  轮质量=0.1kg                     ║
-      ║  ◆ 摩擦系数 mu1/mu2=1.0  关节极限 effort=100 velocity=10      ║
+      ║  ◆ 摩擦系数 mu1/mu2=1.0  关节极限 effort=0.35 velocity=10      ║
       ╠════════════════════════════════════════════════════════════════╣
       ║  三、转向 (left_steer_joint.urdf.xacro)                       ║
       ║  ◆ 转向角范围 ±30°(±0.5236rad)                                ║
-      ║  ◆ 转向节质量=0.05kg  阻尼=0.5  摩擦=0.05                     ║
+      ║  ◆ 转向节质量=0.05kg  阻尼=0.1  摩擦=0.05                     ║
       ╠════════════════════════════════════════════════════════════════╣
       ║  四、阿克曼插件 (gazebo_control_plugin.xacro)                 ║
-      ║  ◆ max_steer=0.5236  轮胎最大转向角(rad)                      ║
-      ║  ◆ max_speed=5.0     最大线速度(m/s)                          ║
+      ║  ◆ max_steer≈0.4431  等效前轮转角上限(rad)                      ║
+      ║  ◆ max_speed=0.8     最大线速度(m/s)                          ║
       ║  ◆ wheelbase=0.4（由URDF关节位置定义）                        ║
       ║  ◆ wheel_radius=0.08（由URDF车轮几何定义）                    ║
       ║  ◆ /cmd_vel.angular.z 表示轮胎转向角(rad)                     ║
       ╠════════════════════════════════════════════════════════════════╣
       ║  五、传感器 (sensor_car/*.urdf.xacro + gazebo_sensor_plugin)  ║
-      ║  ◆ LiDAR: xyz="0 0 0.10"  量程50m  360°  10Hz  σ=0.01m       ║
+      ║  ◆ LiDAR: xyz="0 0 0.21"  量程50m  360°  10Hz  σ=0.01m       ║
       ║  ◆ IMU:   xyz="0 0 0.04"  100Hz  角速度σ=2e-4  加速度σ=0.017 ║
-      ║  ◆ Camera: xyz="0.3 0 0.06" FOV=86° 800×600 10Hz             ║
-      ║  ◆ GPS:   xyz="0.15 0 0.05" 1Hz  σ=2.0m  可选0.5/2.0/5.0m    ║
+      ║  ◆ Camera: xyz="0.52 0 0.035" FOV=86° 800×600 10Hz             ║
+      ║  ◆ GPS:   xyz="${car.gps_x} 0 0.168" 1Hz  σ=2.0m  可选0.5/2.0/5.0m    ║
       ╚════════════════════════════════════════════════════════════════╝
     ================================================================ -->
 
@@ -80,39 +83,39 @@
 
     <!-- ===== 车身底盘 ===== -->
     <!-- ◆ 车身尺寸: length(长) width(宽) height(高) 单位 m -->
-    <!-- ◆ 整车质量: 在 basecar.urdf.xacro 中 box_inertia 的 m 参数 -->
+    <!-- ◆ 主箱体质量: 在 basecar.urdf.xacro 中 box_inertia 的 m 参数 -->
     <xacro:base_xacro length="0.6" width="0.3" height="0.12"/>
 
     <!-- ===== 传感器位置 ===== -->
-    <!-- 坐标系：base_link 原点 = 后轴中心，x前 y左 z上 -->
+    <!-- 坐标系：base_link 原点 = 后轴中心正上方 0.08 m，x前 y左 z上 -->
     <!-- ◆ 传感器安装位置（相对 base_link 的 xyz 偏移） -->
-    <!-- LiDAR: 车顶中心 -->
-    <xacro:laser_xacro xyz="0 0 0.10"/>
-    <!-- IMU: 底盘重心正上方（避免杠杆臂效应） -->
+    <!-- LiDAR: 车顶短支架，支架中心 z=0.179，扫描面 z=0.21 -->
+    <xacro:laser_xacro xyz="0 0 0.179"/>
+    <!-- IMU: 后轴上方的内置仪器槽 -->
     <xacro:imu_xacro xyz="0 0 0.04"/>
-    <!-- Camera: 前挡风玻璃中央 -->
-    <xacro:camera_xacro xyz="0.3 0 0.06"/>
-    <!-- GPS: 车顶后方 -->
-    <xacro:gps_xacro xyz="0.15 0 0.05"/>
+    <!-- Camera: 前脸中央，光心在壳体最前端 -->
+    <xacro:camera_xacro xyz="0.52 0 0.035"/>
+    <!-- GPS: 车顶中线 -->
+    <xacro:gps_xacro xyz="${car.gps_x} 0 0.168"/>
 
     <!-- ===== 执行器位置 ===== -->
-    <!-- 座标系：base_link = 后轴中心（模块一技术文档 §3.2） -->
+    <!-- 座标系：base_link = 后轴中心正上方 0.08 m（模块一技术文档 §3.2） -->
     <!-- ◆ 轴距=0.4m, 轮距=0.3m, 车轮半径=0.08m -->
 
-    <!-- ◆ 底盘车架: 相对 base_link 前移 0.2m（与车身箱体中心对齐）、下移 0.02m
+    <!-- ◆ 底盘车架: 相对 base_link 前移 0.2m（与车身包络中心对齐）、下移 0.02m
          xyz 参数作用于 base_to_chassis 关节 -->
     <xacro:chassis_xacro xyz="0.2 0 -0.02"/>
     <!-- ◆ 前转向节位置: z=-0.08 使前后轮中心等高、四轮同时接地 -->
-    <xacro:left_steer_joint_xacro xyz="0.4 0.15 -0.08"/>
-    <xacro:right_steer_joint_xacro xyz="0.4 -0.15 -0.08"/>
+    <xacro:left_steer_joint_xacro xyz="${car.wheelbase} ${car.front_track/2} ${wheel_z}"/>
+    <xacro:right_steer_joint_xacro xyz="${car.wheelbase} ${-car.front_track/2} ${wheel_z}"/>
     <!-- 前轮: 挂在转向节下，位置由转向节决定，无需额外偏移 -->
     <xacro:left_front_wheel_xacro/>
     <xacro:right_front_wheel_xacro/>
     <!-- ◆ 后轮位置: x=0(后轴), y=±轮距/2(±0.15), z=-轮半径(-0.08)使轮底触地 -->
-    <xacro:left_rear_wheel_xacro xyz="0 0.15 -0.08"/>
-    <xacro:right_rear_wheel_xacro xyz="0 -0.15 -0.08"/>
+    <xacro:left_rear_wheel_xacro xyz="0 ${car.rear_track/2} ${wheel_z}"/>
+    <xacro:right_rear_wheel_xacro xyz="0 ${-car.rear_track/2} ${wheel_z}"/>
 
-    <!-- ===== 外观装饰：皮卡车风格（座舱/挡风/保险杠/车灯/轮毂盖）=====
+    <!-- ===== 外观装饰：封闭式巡检车风格（座舱/挡风/保险杠/车灯/轮毂盖）=====
          纯 visual 无碰撞无质量，物理与传感器安装位置不受影响 -->
     <xacro:body_decor_xacro/>
 

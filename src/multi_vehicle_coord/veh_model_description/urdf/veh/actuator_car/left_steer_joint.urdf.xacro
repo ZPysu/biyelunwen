@@ -9,8 +9,8 @@
       ============= 可调参数一览（修改处用 ◆ 标记） =============
       ◆ 转向角范围: lower/upper = ±0.5236 rad (±30°)
       ◆ 转向节质量: 0.05 kg
-      ◆ 阻尼 damping: 0.5    摩擦 friction: 0.05
-      ◆ 最大力矩 effort: 500 Nm    最大角速度 velocity: 5.0 rad/s
+      ◆ 阻尼 damping: 0.1    摩擦 friction: 0.05
+      ◆ 最大力矩 effort: 0.65 Nm    最大角速度 velocity: 5.0 rad/s
     ================================================================ -->
     <xacro:macro name="left_steer_joint_xacro" params="xyz">
         <link name="left_steering_link">
@@ -48,7 +48,7 @@
             <child link="left_steering_link"/>
             <origin xyz="${xyz}" rpy="0 0 0"/>
             <axis xyz="0 0 1"/>
-            <limit effort="500" velocity="5.0" lower="-0.5236" upper="0.5236"/>   <!-- ◆ effort/velocity/转向角范围 -->
+            <limit effort="0.65" velocity="5.0" lower="${-car.inner_limit}" upper="${car.inner_limit}"/>   <!-- ◆ effort/velocity/转向角范围 -->
             <dynamics damping="0.1" friction="0.05"/>   <!-- ◆ damping / friction -->
         </joint>
     </xacro:macro>
@@ -91,7 +91,7 @@
             <child link="right_steering_link"/>
             <origin xyz="${xyz}" rpy="0 0 0"/>
             <axis xyz="0 0 1"/>
-            <limit effort="500" velocity="5.0" lower="-0.5236" upper="0.5236"/>
+            <limit effort="0.65" velocity="5.0" lower="${-car.inner_limit}" upper="${car.inner_limit}"/>
             <dynamics damping="0.1" friction="0.05"/>
         </joint>
     </xacro:macro>

@@ -1,0 +1,22 @@
+# 巡检车 P0。依据现有 URDF、后轴驱动与前端配置，并非 R2 实测。
+# 坐标原点为后轴中心地面投影，x 前 y 左 z 上。修改后重建三个包。
+physical:
+  wheelbase: 0.40         # m，前后轴间距
+  front_track: 0.30      # m，左右转向轴间距
+  rear_track: 0.30       # m，左右后轮中心间距
+  radius: 0.08           # m，物理轮半径
+  base_height: 0.16      # m，base_link 离地高度
+  gps_x: 0.15            # m，天线相对后轴纵向杆臂
+  inner_limit: 0.5236    # rad，单轮机械限位
+  wheel_rate: 10.0       # rad/s，四轮关节标称上限
+  speed: 0.80            # m/s，后轴中心直线指令上限
+# 控制与定位只使用名义几何，允许标定后独立调整。当前取巡检车设计值。
+nominal:
+  wheelbase: 0.40        # m
+  front_track: 0.30      # m
+  rear_track: 0.30       # m
+  radius: 0.08           # m，轮速换算有效半径
+  gps_x: 0.15            # m
+measurement:
+  gate_margin: 0.10      # m/s，仿真正向异常裕量，工程假设，非编码器量程
+  sensor_range: 0.0      # m/s，0 表示硬件量程未知，不额外限制

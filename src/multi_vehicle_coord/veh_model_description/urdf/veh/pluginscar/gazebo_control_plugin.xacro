@@ -3,10 +3,10 @@
     <!-- ================================================================
       Gazebo 阿克曼驱动插件（Gazebo Classic 原生方案）
       参考：akm_ws pluginscar/gazebo_control_plugin.xacro
-      由 ackermann_cmd_adapter 将 /cmd_vel 的目标转角转换后接收内部话题，驱动轮速+转向，无需 ros2_control/controller_manager
+      由 ackermann_cmd_adapter 将 /cmd_vel 的目标转角限幅后发送到内部话题，原生插件发布里程计，自定义插件控制转向和后轮，无需 ros2_control/controller_manager
       TODO: 轮距、轴距、车轮半径等参数待实测校准
     ================================================================ -->
-    <xacro:macro name="veh_ackermann_plugin" params="steering_pid_p:=1.0 steering_pid_d:=0.02 linear_velocity_pid_p:=0.5 linear_velocity_pid_d:=0.0">
+    <xacro:macro name="veh_ackermann_plugin" params="steering_pid_p:=1.0 steering_pid_d:=0.02 linear_velocity_pid_p:=0.2 linear_velocity_pid_d:=0.0">
         <gazebo>
             <plugin name="veh_ackermann_drive" filename="libgazebo_ros_ackermann_drive.so">
                 <ros>
@@ -25,16 +25,16 @@
                 <rear_right_joint>rear_right_joint</rear_right_joint>
 
                 <!-- Humble gazebo_ros_ackermann_drive 实际支持的限制参数 -->
-                <max_steer>0.5236</max_steer>
-                <max_steering_angle>0.5236</max_steering_angle>
-                <max_speed>5.0</max_speed>
+                <max_steer>${atan(car.wheelbase / (car.wheelbase / tan(car.inner_limit) + car.front_track/2))}</max_steer>
+                <max_steering_angle>${car.inner_limit}</max_steering_angle>
+                <max_speed>${car.speed}</max_speed>
 
-                <!-- 速度环禁用微分项：当前离散更新与轻量车模下 D=0.20 会导致速度失稳；直行/转弯/停车单独验收。 -->
-                <left_steering_pid_gain>${steering_pid_p} 0 ${steering_pid_d}</left_steering_pid_gain>
+                <!-- 原生转向和速度增益全部置零，避免两组控制器同时施力。 -->
+                <left_steering_pid_gain>0 0 0</left_steering_pid_gain>
                 <left_steering_i_range>0 0</left_steering_i_range>
-                <right_steering_pid_gain>${steering_pid_p} 0 ${steering_pid_d}</right_steering_pid_gain>
+                <right_steering_pid_gain>0 0 0</right_steering_pid_gain>
                 <right_steering_i_range>0 0</right_steering_i_range>
-                <linear_velocity_pid_gain>${linear_velocity_pid_p} 0 ${linear_velocity_pid_d}</linear_velocity_pid_gain>
+                <linear_velocity_pid_gain>0 0 0</linear_velocity_pid_gain>
                 <linear_velocity_i_range>0 0</linear_velocity_i_range>
 
 
@@ -43,6 +43,20 @@
                 <publish_odom_tf>true</publish_odom_tf>
                 <odometry_frame>odom</odometry_frame>
                 <robot_base_frame>base_footprint</robot_base_frame>
+            </plugin>
+
+            <!-- 仿真初值，非实车标定值。加速度 m/s²，单轮力矩 N·m。 -->
+            <plugin name="veh_rear_axle_drive" filename="libveh_rear_axle_drive.so">
+                <!-- 两个转向节独立闭环，角速度 rad/s，转向力矩 N·m -->
+                <steer_p>${steering_pid_p}</steer_p>
+                <steer_d>${steering_pid_d}</steer_d>
+                <steer_i>6.0</steer_i>
+                <steer_rate>2.5</steer_rate>
+                <steer_torque>0.65</steer_torque>
+                <kp>${linear_velocity_pid_p}</kp>
+                <kd>${linear_velocity_pid_d}</kd>
+                <acceleration>1.0</acceleration>
+                <torque_limit>0.35</torque_limit>
             </plugin>
 
             <!-- ===== 关节状态发布插件 =====

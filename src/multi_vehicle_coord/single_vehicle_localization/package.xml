@@ -6,6 +6,7 @@
   <maintainer email="zhaipeng@example.com">zhaipeng</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>veh_model_description</depend>
   <depend>eigen</depend>
   <depend>rclcpp</depend>
   <depend>rclpy</depend>

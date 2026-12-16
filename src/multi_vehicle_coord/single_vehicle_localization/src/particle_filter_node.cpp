@@ -18,6 +18,26 @@
 #include "single_vehicle_localization/likelihood_field.hpp"
 #include "single_vehicle_localization/particle_filter_core.hpp"
 
+// ============================================================================
+// 文件：particle_filter_node.cpp
+// 功能：粒子滤波定位 ROS 2 节点（模块二核心节点）。
+//
+// 数据流：
+//   /imu            —— 100Hz，触发预测步（直接在本回调内完成 predict）
+//   /cmd_vel        —— 控制指令，提供速度混合与目标转角
+//   /gps/local_pose —— GPS 位置观测，触发观测更新 + 条件重采样
+//   /scan           —— 激光扫描，触发似然场观测更新（use_lidar=true 时）
+//   /map            —— 已知占据栅格地图，构建似然场距离场
+//   /initialpose    —— 手动初始化粒子分布
+// 输出：
+//   /pf/pose        —— 带协方差的位姿估计（30Hz wall timer）
+//   /pf/particles   —— 粒子云可视化（5Hz）
+//   /pf/neff        —— 重采样前有效粒子数
+//   /pf/resample_count —— 累计重采样次数
+//
+// 坐标系：状态位于 map 系；GPS 观测已由 gps_to_local 转换到 map 系。
+// ============================================================================
+
 namespace single_vehicle_localization
 {
 
@@ -26,34 +46,41 @@ class ParticleFilterNode final : public rclcpp::Node
 public:
   ParticleFilterNode()
   : Node("particle_filter_node"),
+    // 粒子数 N 与随机种子从参数读取，固定种子保证实验可复现
     filter_(
       static_cast<std::size_t>(declare_parameter<int>("particle_count", 500)),
       static_cast<std::uint32_t>(declare_parameter<int>("random_seed", 42)))
   {
-    wheelbase_ = declare_parameter("wheelbase", 0.4);
-    antenna_offset_ = declare_parameter("gps_antenna_offset", 0.15);
-    imu_bias_ = declare_parameter("imu_accel_bias", 0.1);
-    process_accel_stddev_ = declare_parameter("process_accel_stddev", 0.10);
-    process_steer_stddev_ = declare_parameter("process_steer_stddev", 0.02);
-    command_velocity_gain_ = declare_parameter("command_velocity_gain", 0.2);
-    command_timeout_ = declare_parameter("command_timeout", 0.5);
-    max_steer_ = declare_parameter("max_steer", 0.5236);
-    use_lidar_ = declare_parameter("use_lidar", false);
+    // ---------------- 模型与运动学参数 ----------------
+    wheelbase_ = declare_parameter("wheelbase", inspection_vehicle::nominal::wheelbase);                 // 轴距 L（m）
+    antenna_offset_ = declare_parameter("gps_antenna_offset", inspection_vehicle::nominal::gps_x);  // GPS 天线纵向偏移 d（m）
+    imu_bias_ = declare_parameter("imu_accel_bias", 0.1);             // IMU 加速度固定偏置（m/s^2）
+    process_accel_stddev_ = declare_parameter("process_accel_stddev", 0.10);  // 预测加速度噪声 σa
+    process_steer_stddev_ = declare_parameter("process_steer_stddev", 0.02);  // 预测转角噪声 σδ
+    command_velocity_gain_ = declare_parameter("command_velocity_gain", 0.2); // 速度指令混合增益
+    command_timeout_ = declare_parameter("command_timeout", 0.5);     // 指令超时（s），超时后转角归零
+    max_steer_ = inspection_vehicle::checked_center(
+      declare_parameter("max_steer", inspection_vehicle::max_center()), wheelbase_);              // 等效中心转角上限（rad）
+    // ---------------- LiDAR 似然场参数 ----------------
+    use_lidar_ = declare_parameter("use_lidar", false);               // LiDAR 融合开关
     beam_step_ = static_cast<int>(std::max<int64_t>(1, declare_parameter<int>("beam_step", 8)));
-    sigma_hit_ = declare_parameter("sigma_hit", 0.20);
-    z_hit_ = declare_parameter("z_hit", 0.90);
-    z_rand_ = declare_parameter("z_rand", 0.10);
-    max_occ_distance_ = declare_parameter("max_occ_distance", 2.0);
+    sigma_hit_ = declare_parameter("sigma_hit", 0.20);                // 命中高斯标准差（m）
+    z_hit_ = declare_parameter("z_hit", 0.90);                        // 命中权重
+    z_rand_ = declare_parameter("z_rand", 0.10);                      // 随机噪声权重
+    max_occ_distance_ = declare_parameter("max_occ_distance", 2.0);   // 距离场截断距离（m）
+    // 初始粒子分布：位置/航向/速度标准差
     filter_.initialize(
       0.0, 0.0, 0.0, 0.0,
       declare_parameter("initial_position_stddev", 0.25),
       declare_parameter("initial_yaw_stddev", 5.0 * M_PI / 180.0),
       declare_parameter("initial_velocity_stddev", 0.10));
 
+    // ---------------- 发布器 ----------------
     pose_publisher_ = create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>("/pf/pose", 10);
     particles_publisher_ = create_publisher<geometry_msgs::msg::PoseArray>("/pf/particles", 5);
     neff_publisher_ = create_publisher<std_msgs::msg::Float64>("/pf/neff", 10);
     resample_publisher_ = create_publisher<std_msgs::msg::UInt64>("/pf/resample_count", 10);
+    // ---------------- 订阅器 ----------------
     imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
       "/imu", rclcpp::SensorDataQoS(), std::bind(&ParticleFilterNode::on_imu, this, std::placeholders::_1));
     command_subscription_ = create_subscription<geometry_msgs::msg::Twist>(
@@ -62,11 +89,14 @@ public:
       "/gps/local_pose", 10, std::bind(&ParticleFilterNode::on_gps, this, std::placeholders::_1));
     initial_pose_subscription_ = create_subscription<geometry_msgs::msg::PoseWithCovarianceStamped>(
       "/initialpose", 10, std::bind(&ParticleFilterNode::on_initial_pose, this, std::placeholders::_1));
+    // 地图使用 transient_local QoS：晚启动的本节点也能收到已发布的地图
     map_subscription_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
       "/map", rclcpp::QoS(1).reliable().transient_local(),
       std::bind(&ParticleFilterNode::on_map, this, std::placeholders::_1));
     scan_subscription_ = create_subscription<sensor_msgs::msg::LaserScan>(
       "/scan", rclcpp::SensorDataQoS(), std::bind(&ParticleFilterNode::on_scan, this, std::placeholders::_1));
+    // ---------------- 定时器 ----------------
+    // 位姿与粒子云分频发布：位姿 30Hz（约 33ms），粒子云 5Hz（200ms）
     publish_timer_ = create_wall_timer(
       std::chrono::milliseconds(33), std::bind(&ParticleFilterNode::publish_estimate, this));
     particle_timer_ = create_wall_timer(
@@ -78,26 +108,40 @@ public:
   }
 
 private:
+  /// /cmd_vel 回调：缓存目标线速度与转角。
+  /// 注意：本项目的 /cmd_vel.angular.z 语义是“目标前轮转角”，
+  /// 由适配器限制速度与中心转角，插件同样接收转角。
   void on_command(const geometry_msgs::msg::Twist::SharedPtr message)
   {
-    filter_.blend_velocity_observation(message->linear.x, command_velocity_gain_);
+    // 速度作为辅助约束以低增益混入粒子速度（非真实轮速观测）
     steering_ = std::isfinite(message->angular.z) ?
       std::clamp(message->angular.z, -max_steer_, max_steer_) : 0.0;
+    // 仅限制指令先验，不以执行器限速裁剪实测速度或定位状态。
+    if (std::isfinite(message->linear.x) && std::isfinite(message->angular.z)) {
+      filter_.blend_velocity_observation(
+        std::min(message->linear.x, inspection_vehicle::command_limit(steering_)), command_velocity_gain_);
+    }
     last_command_time_ = now();
   }
 
+  /// /imu 回调：驱动粒子滤波预测步（100Hz）。
   void on_imu(const sensor_msgs::msg::Imu::SharedPtr message)
   {
     const rclcpp::Time stamp(message->header.stamp);
+    // 纵向加速度无效则丢弃本帧
     if (!std::isfinite(message->linear_acceleration.x)) {return;}
+    // 首帧仅记录时间锚点
     if (last_imu_time_.nanoseconds() == 0) {last_imu_time_ = stamp; return;}
     const double dt = (stamp - last_imu_time_).seconds();
+    // 拒绝非正 dt 与超长 dt（时钟跳变/数据中断），并重建时间锚点
     if (dt <= 0.0 || dt > 0.5) {last_imu_time_ = stamp; return;}
     last_imu_time_ = stamp;
+    // 指令超时则不再使用缓存的转角，避免执行器失效后仍按旧指令预测
     double steering = (now() - last_command_time_).seconds() <= command_timeout_ ? steering_ : 0.0;
     const auto estimate = filter_.estimate();
     if (std::isfinite(message->angular_velocity.z) && estimate.velocity > 0.05) {
       // 使用 IMU 实测横摆角速度修正目标转角模型，降低执行器动态造成的航向误差。
+      // 由 omega = v*tan(delta)/L 反解：delta = atan(L*omega/v)
       steering = std::atan(wheelbase_ * message->angular_velocity.z / estimate.velocity);
       steering = std::clamp(steering, -max_steer_, max_steer_);
     }
@@ -106,13 +150,16 @@ private:
       process_accel_stddev_, process_steer_stddev_, max_steer_);
   }
 
+  /// /gps/local_pose 回调：GPS 观测更新 + 条件重采样。
   void on_gps(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr message)
   {
+    // 只接受 map 系观测，坐标必须有限
     if (message->header.frame_id != "map" ||
       !std::isfinite(message->pose.pose.position.x) || !std::isfinite(message->pose.pose.position.y))
     {
       return;
     }
+    // 从消息协方差读取观测方差，下限保护 0.0025（σ=0.05m）
     const double variance = std::max(0.0025, message->pose.covariance[0]);
     filter_.update_gps(
       message->pose.pose.position.x, message->pose.pose.position.y,
@@ -120,6 +167,7 @@ private:
     resample_if_needed();
   }
 
+  /// /map 回调：用已知栅格地图构建 LiDAR 似然场距离场。
   void on_map(const nav_msgs::msg::OccupancyGrid::SharedPtr message)
   {
     if (!likelihood_field_.set_map(
@@ -131,9 +179,16 @@ private:
     }
   }
 
+  /// /scan 回调：激光似然场观测更新。
+  /// 步骤：
+  ///   1) 按 beam_step 抽稀激光束，过滤无效/超量程读数；
+  ///   2) 对每个粒子，将各光束端点变换到世界系并查询距离场；
+  ///   3) 累计对数似然并按有效束数归一化；
+  ///   4) 通过 apply_log_likelihood 更新权重并条件重采样。
   void on_scan(const sensor_msgs::msg::LaserScan::SharedPtr message)
   {
     if (!use_lidar_ || !likelihood_field_.ready()) {return;}
+    // 1) 抽稀并过滤激光束（保留有限且量程内的读数）
     std::vector<std::pair<double, double>> beams;
     for (std::size_t index = 0; index < message->ranges.size(); index += beam_step_) {
       const double range = message->ranges[index];
@@ -144,10 +199,12 @@ private:
     std::vector<double> log_likelihoods(filter_.particles().size(), 0.0);
     for (std::size_t i = 0; i < filter_.particles().size(); ++i) {
       const auto & particle = filter_.particles()[i];
+      // 粒子位于障碍格内：施加 -50 惩罚，快速淘汰该假设
       if (likelihood_field_.distance_at(particle.x, particle.y) == 0.0) {
         log_likelihoods[i] = -50.0;
         continue;
       }
+      // 2)+3) 逐束计算端点的对数似然并累加
       for (const auto & [range, angle] : beams) {
         const double world_angle = particle.yaw + angle;
         const double endpoint_x = particle.x + range * std::cos(world_angle);
@@ -162,22 +219,27 @@ private:
     resample_if_needed();
   }
 
+  /// /initialpose 回调：按给定位姿和协方差重新初始化粒子分布。
   void on_initial_pose(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr message)
   {
     if (message->header.frame_id != "map") {return;}
     const auto & q = message->pose.pose.orientation;
     if (!std::isfinite(message->pose.pose.position.x) || !std::isfinite(q.w)) {return;}
+    // 四元数 → 航向角 yaw
     const double yaw = std::atan2(
       2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
     filter_.initialize(
       message->pose.pose.position.x, message->pose.pose.position.y, yaw, 0.0,
       std::sqrt(std::max(0.0025, message->pose.covariance[0])),
       std::sqrt(std::max(0.0001, message->pose.covariance[35])), 0.10);
+    // 重置时间锚点与发布状态，避免新旧位姿时间戳冲突
     last_imu_time_ = rclcpp::Time(0, 0, get_clock()->get_clock_type());
     last_published_stamp_ = -1;
     resample_count_ = 0;
   }
 
+  /// 条件重采样：Neff < N/2 时执行低方差重采样，并发布统计量。
+  /// Neff 在重采样前计算并发布，反映本次更新后的粒子退化程度。
   void resample_if_needed()
   {
     const double neff_before = filter_.effective_sample_size();
@@ -188,6 +250,9 @@ private:
     publish_statistics(neff_before);
   }
 
+  /// 定时发布位姿估计。
+  /// 时间戳取最近一次 IMU 时间，并拒绝重复发布时间戳：
+  /// wall timer 的频率可能高于时钟粒度，不能把同一 IMU 状态重复标为新估计。
   void publish_estimate()
   {
     // 状态对应最近一次 IMU 时间；wall timer 不能把粗粒度 /clock 重复标为新估计。
@@ -198,15 +263,18 @@ private:
     geometry_msgs::msg::PoseWithCovarianceStamped output;
     output.header.stamp = last_imu_time_; output.header.frame_id = "map";
     output.pose.pose.position.x = estimate.x; output.pose.pose.position.y = estimate.y;
+    // yaw → 四元数（仅绕 z 轴旋转）
     tf2::Quaternion quaternion; quaternion.setRPY(0.0, 0.0, estimate.yaw);
     output.pose.pose.orientation.x = quaternion.x(); output.pose.pose.orientation.y = quaternion.y();
     output.pose.pose.orientation.z = quaternion.z(); output.pose.pose.orientation.w = quaternion.w();
+    // 协方差索引：0→xx，7→yy，35→yaw-yaw（行优先 6x6 矩阵对角）
     output.pose.covariance[0] = estimate.covariance_x;
     output.pose.covariance[7] = estimate.covariance_y;
     output.pose.covariance[35] = estimate.covariance_yaw;
     pose_publisher_->publish(output);
   }
 
+  /// 定时发布粒子云（PoseArray），用于 RViz 可视化粒子分布。
   void publish_particles()
   {
     geometry_msgs::msg::PoseArray output; output.header.stamp = last_imu_time_; output.header.frame_id = "map";
@@ -221,18 +289,19 @@ private:
     particles_publisher_->publish(output);
   }
 
+  /// 发布 Neff（重采样前）与累计重采样次数。
   void publish_statistics(double neff_before)
   {
     std_msgs::msg::Float64 neff; neff.data = neff_before; neff_publisher_->publish(neff);
     std_msgs::msg::UInt64 count; count.data = resample_count_; resample_publisher_->publish(count);
   }
 
-  ParticleFilterCore filter_;
-  LikelihoodField likelihood_field_;
-  double wheelbase_{0.4}, antenna_offset_{0.15}, imu_bias_{0.1};
+  ParticleFilterCore filter_;          ///< 粒子滤波核心
+  LikelihoodField likelihood_field_;   ///< 激光似然场
+  double wheelbase_{}, antenna_offset_{}, imu_bias_{0.1};
   double process_accel_stddev_{0.1}, process_steer_stddev_{0.02};
   double command_velocity_gain_{0.2}, steering_{0.0};
-  double command_timeout_{0.5}, max_steer_{0.5236};
+  double command_timeout_{0.5}, max_steer_{};
   double sigma_hit_{0.2}, z_hit_{0.9}, z_rand_{0.1}, max_occ_distance_{2.0};
   bool use_lidar_{false};
   int beam_step_{8};

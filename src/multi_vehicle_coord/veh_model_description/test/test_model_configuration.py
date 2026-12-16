@@ -1,5 +1,6 @@
 """Regression tests for the generated vehicle model and simulation world."""
 
+import math
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -65,8 +66,9 @@ def test_ackermann_plugin_uses_humble_supported_limits(default_vehicle):
         item for item in default_vehicle.findall('.//plugin')
         if item.attrib.get('filename') == 'libgazebo_ros_ackermann_drive.so'
     )
-    assert float(plugin.findtext('max_steer')) == pytest.approx(0.5236)
-    assert float(plugin.findtext('max_speed')) > 0.0
+    centre = math.atan(0.4 / (0.4 / math.tan(0.5236) + 0.15))
+    assert float(plugin.findtext('max_steer')) == pytest.approx(centre)
+    assert float(plugin.findtext('max_speed')) == pytest.approx(0.8)
     unsupported_tags = {
         'wheel_separation',
         'wheel_diameter',
@@ -158,8 +160,8 @@ def test_wheel_physics_use_small_vehicle_contact_values(default_vehicle):
             item for item in default_vehicle.findall('gazebo')
             if item.attrib.get('reference') == wheel_name
         )
-        assert float(gazebo.findtext('kp')) == pytest.approx(1e7)
-        assert float(gazebo.findtext('kd')) == pytest.approx(1.0)
+        assert float(gazebo.findtext('kp')) == pytest.approx(100000)
+        assert float(gazebo.findtext('kd')) == pytest.approx(100.0)
         assert float(gazebo.findtext('minDepth')) == pytest.approx(0.001)
 
         joint_name = wheel_name.replace('_wheel', '_joint')
@@ -178,16 +180,22 @@ def test_ackermann_plugin_declares_bounded_pid_gains(default_vehicle):
         item for item in default_vehicle.findall('.//plugin')
         if item.attrib.get('filename') == 'libgazebo_ros_ackermann_drive.so'
     )
-    for tag, maximum in (
-        ('left_steering_pid_gain', 5.0),
-        ('right_steering_pid_gain', 5.0),
-        ('linear_velocity_pid_gain', 5.0),
-    ):
-        values = [float(value) for value in plugin.findtext(tag).split()]
-        assert len(values) == 3
-        assert 0.0 < values[0] <= maximum
-        assert values[1] == pytest.approx(0.0)
-        assert 0.0 < values[2] <= 0.2
+    assert plugin.findtext('linear_velocity_pid_gain').split() == ['0', '0', '0']
+    drive = default_vehicle.find(".//plugin[@filename='libveh_rear_axle_drive.so']")
+    assert float(drive.findtext('kp')) == pytest.approx(0.2)
+    assert float(drive.findtext('kd')) == pytest.approx(0.0)
+    assert float(drive.findtext('torque_limit')) == pytest.approx(0.35)
+    assert float(drive.findtext('acceleration')) == pytest.approx(1.0)
+    for tag in ('left_steering_pid_gain', 'right_steering_pid_gain'):
+        assert plugin.findtext(tag).split() == ['0', '0', '0']
+    assert float(drive.findtext('steer_p')) == pytest.approx(5.0)
+    assert float(drive.findtext('steer_d')) == pytest.approx(0.1)
+    assert float(drive.findtext('steer_i')) == pytest.approx(6.0)
+    assert float(drive.findtext('steer_rate')) == pytest.approx(2.5)
+    for joint in ('left_steering_joint', 'right_steering_joint'):
+        limit = default_vehicle.find(f"./joint[@name='{joint}']/limit")
+        assert float(drive.findtext('steer_torque')) == pytest.approx(float(limit.get('effort')))
+        assert float(drive.findtext('steer_rate')) <= float(limit.get('velocity'))
 
 
 @pytest.mark.parametrize('stddev', ['0.5', '2.0', '5.0'])
@@ -210,7 +218,7 @@ def test_sensor_contracts_are_explicit(default_vehicle):
     """Keep sensor rates, frames, and ROS output names stable."""
     expected = {
         'lidar_sensor': ("ray", 10.0, 'lidar_link', 'scan'),
-        'imu_sensor': ("imu", 100.0, None, 'imu'),
+        'imu_sensor': ("imu", 100.0, 'imu_link', 'imu'),
         'camera_sensor': ("depth", 10.0, 'camera_optical_link', None),
         'gps_sensor': ("gps", 1.0, 'gps_link', 'gps/fix'),
     }
@@ -225,7 +233,7 @@ def test_sensor_contracts_are_explicit(default_vehicle):
         assert float(sensor.findtext('update_rate')) == pytest.approx(rate)
         plugin = sensor.find('plugin')
         if frame is not None:
-            frame_text = plugin.findtext('frame_name') or plugin.findtext('frame_id')
+            frame_text = plugin.findtext('frame_name')
             assert frame_text == frame
         if topic is not None:
             assert plugin.findtext('ros/remapping').endswith(f':={topic}')

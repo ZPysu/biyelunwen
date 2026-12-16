@@ -72,6 +72,7 @@
                         <namespace>/</namespace>
                         <remapping>~/out:=imu</remapping>
                     </ros>
+                    <frame_name>imu_link</frame_name>
                     <initial_orientation_as_reference>false</initial_orientation_as_reference>
                 </plugin>
                 <imu>
@@ -202,7 +203,7 @@
                         <namespace>/</namespace>
                         <remapping>~/out:=gps/fix</remapping>
                     </ros>
-                    <frame_id>gps_link</frame_id>
+                    <frame_name>gps_link</frame_name>
                 </plugin>
             </sensor>
         </gazebo>
