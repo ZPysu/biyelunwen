@@ -8,7 +8,7 @@
     ================================================================ -->
     <xacro:macro name="chassis_xacro" params="xyz">
         <link name="chassis_link">
-            <xacro:box_inertia m="0.15" w="0.4" d="0.17" h="0.02"/>
+            <xacro:box_inertia m="${masses.chassis}" w="0.4" d="0.17" h="0.02"/>
             <visual>
                 <origin xyz="0 0 0" rpy="0 0 0"/>
                 <geometry>

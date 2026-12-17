@@ -35,9 +35,9 @@ public:
     max_steer_ = std::min(inspection_vehicle::max_center(),
       inspection_vehicle::center_limit(wheelbase, track, max_steer_));
     input_ = create_subscription<geometry_msgs::msg::Twist>(
-      "/cmd_vel", 10,
+      "cmd_vel", 10,
       std::bind(&AckermannCmdAdapter::command_callback, this, std::placeholders::_1));
-    output_ = create_publisher<geometry_msgs::msg::Twist>("/ackermann/cmd_vel", 10);
+    output_ = create_publisher<geometry_msgs::msg::Twist>("ackermann/cmd_vel", 10);
     timer_ = create_wall_timer(33ms, std::bind(&AckermannCmdAdapter::publish_command, this));
   }
 

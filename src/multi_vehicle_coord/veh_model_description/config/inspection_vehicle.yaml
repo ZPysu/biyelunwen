@@ -1,10 +1,10 @@
-# 巡检车 P0。依据现有 URDF、后轴驱动与前端配置，并非 R2 实测。
+# 巡检车 P0/P1。依据现有 URDF、后轴驱动与前端配置，并非 R2 实测。
 # 坐标原点为后轴中心地面投影，x 前 y 左 z 上。修改后重建三个包。
 physical:
   wheelbase: 0.40         # m，前后轴间距
   front_track: 0.30      # m，左右转向轴间距
   rear_track: 0.30       # m，左右后轮中心间距
-  radius: 0.08           # m，物理轮半径
+  radius: 0.08           # m，几何半径，决定圆柱碰撞面与轮心高度
   base_height: 0.16      # m，base_link 离地高度
   gps_x: 0.15            # m，天线相对后轴纵向杆臂
   inner_limit: 0.5236    # rad，单轮机械限位
@@ -15,8 +15,32 @@ nominal:
   wheelbase: 0.40        # m
   front_track: 0.30      # m
   rear_track: 0.30       # m
-  radius: 0.08           # m，轮速换算有效半径
+  radius: 0.08           # m，算法标称半径，低滑移实测有效滚动半径后再标定
   gps_x: 0.15            # m
+# 各项质量单位 kg，均为巡检车等效值。总质量仅作预算约束，不再作为刚体加载。
+mass:
+  total: 2.695
+  body: 2.0          # 外壳、电池、双电机壳体与传动、舵机、主控和扩展板合计
+  chassis: 0.15      # 单独的底板
+  knuckle: 0.05      # 每个前转向节
+  wheel: 0.10        # 每个轮胎与轮毂总成
+  imu: 0.01
+  camera: 0.01
+  gps: 0.01
+  lidar_support: 0.01
+  lidar: 0.005
+inertial:
+  body_x: 0.20       # m，车体等效质心相对 base_link，横向居中
+  body_z: 0.0        # m，允许位于参考点下方
+  knuckle_moi: 0.0001  # kg·m²，保留原转向节三轴等效惯量，待标定
+wheel_contact:
+  width: 0.04        # m，视觉、碰撞与圆柱惯量共用
+  mu: 1.0            # 两摩擦方向取相同值，未标定方向差异
+  stiffness: 100000  # N/m，Gazebo 接触参数
+  damping: 100       # N·s/m
+  min_depth: 0.001   # m，求解容差，不作轮胎压缩量
+  axle_damping: 0.01 # N·m·s/rad
+  axle_friction: 0.005 # N·m
 measurement:
   gate_margin: 0.10      # m/s，仿真正向异常裕量，工程假设，非编码器量程
   sensor_range: 0.0      # m/s，0 表示硬件量程未知，不额外限制
@@ -28,3 +52,15 @@ encoder:
   output_counts: 0.0      # >0 时优先，禁止再次乘减速比或倍频
   sample_ms: 10          # 扩展板教学周期，独立于物理步和电机闭环
   publish_every: 2       # 每两次采样发布一次，累计计数不清零
+actuator:
+  # 控制周期为工程初值；与 Gazebo 物理步、ROS 发布周期分开。
+  servo_command_ms: 20      # 单舵机目标采样，内部限速与关节力矩按物理步计算
+  motor_update_ms: 10       # 正整数个编码器采样周期
+  # 参考 MD520Z30_12V 输出轴，未确认实车版本；333 rpm 暂作线性包络速度截距
+  stall_nm: 0.47072         # 4.8 kgf·cm，轮轴仍有 0.35 N·m 硬限矩
+  speed_intercept_rpm: 333
+  left_strength: 1.0        # 左右独立驱动能力系数，未标定时对称
+  right_strength: 1.0
+  motor_ki: 0.12            # N·m/rad，补偿低速静摩擦
+  trim_limit_nm: 0.04       # 限制积分补偿，避免停车爬行
+  damping_ff: 0.02          # N·m·s/rad，沿用原轮轴阻尼前馈

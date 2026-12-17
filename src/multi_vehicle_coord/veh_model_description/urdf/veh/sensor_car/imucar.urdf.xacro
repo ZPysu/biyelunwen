@@ -26,7 +26,7 @@
                     <box size="0.02 0.02 0.02"/>
                 </geometry>
             </collision>
-            <xacro:box_inertia m="0.01" w="0.02" d="0.02" h="0.02"/>
+            <xacro:box_inertia m="${masses.imu}" w="0.02" d="0.02" h="0.02"/>
         </link>
 
         <joint name="base_to_imu" type="fixed">

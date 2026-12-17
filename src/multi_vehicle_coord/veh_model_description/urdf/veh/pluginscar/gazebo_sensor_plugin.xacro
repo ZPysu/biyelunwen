@@ -46,11 +46,11 @@
                 </ray>
                 <plugin name="lidar_plugin" filename="libgazebo_ros_ray_sensor.so">
                     <ros>
-                        <namespace>/</namespace>
+                        <namespace>$(arg vehicle_namespace)</namespace>
                         <remapping>~/out:=scan</remapping>
                     </ros>
                     <output_type>sensor_msgs/LaserScan</output_type>
-                    <frame_name>lidar_link</frame_name>
+                    <frame_name>$(arg frame_prefix)lidar_link</frame_name>
                 </plugin>
             </sensor>
         </gazebo>
@@ -69,10 +69,10 @@
                 <update_rate>100</update_rate>   <!-- ◆ 更新频率 Hz -->
                 <plugin name="imu_plugin" filename="libgazebo_ros_imu_sensor.so">
                     <ros>
-                        <namespace>/</namespace>
+                        <namespace>$(arg vehicle_namespace)</namespace>
                         <remapping>~/out:=imu</remapping>
                     </ros>
-                    <frame_name>imu_link</frame_name>
+                    <frame_name>$(arg frame_prefix)imu_link</frame_name>
                     <initial_orientation_as_reference>false</initial_orientation_as_reference>
                 </plugin>
                 <imu>
@@ -147,7 +147,8 @@
                 <always_on>true</always_on>
                 <update_rate>10</update_rate>   <!-- ◆ 帧率 Hz -->
                 <plugin name="depth_camera" filename="libgazebo_ros_camera.so">
-                    <frame_name>camera_optical_link</frame_name>
+                    <ros><namespace>$(arg vehicle_namespace)</namespace></ros>
+                    <frame_name>$(arg frame_prefix)camera_optical_link</frame_name>
                 </plugin>
                 <camera name="camera">
                     <horizontal_fov>1.5009831567</horizontal_fov>   <!-- ◆ 水平FOV(rad), ~86° -->
@@ -200,10 +201,10 @@
                 </gps>
                 <plugin name="gazebo_ros_gps" filename="libgazebo_ros_gps_sensor.so">
                     <ros>
-                        <namespace>/</namespace>
+                        <namespace>$(arg vehicle_namespace)</namespace>
                         <remapping>~/out:=gps/fix</remapping>
                     </ros>
-                    <frame_name>gps_link</frame_name>
+                    <frame_name>$(arg frame_prefix)gps_link</frame_name>
                 </plugin>
             </sensor>
         </gazebo>

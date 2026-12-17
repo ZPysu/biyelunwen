@@ -182,7 +182,7 @@ def test_ackermann_plugin_declares_bounded_pid_gains(default_vehicle):
     )
     assert plugin.findtext('linear_velocity_pid_gain').split() == ['0', '0', '0']
     drive = default_vehicle.find(".//plugin[@filename='libveh_rear_axle_drive.so']")
-    assert float(drive.findtext('kp')) == pytest.approx(0.2)
+    assert float(drive.findtext('kp')) == pytest.approx(0.02)
     assert float(drive.findtext('kd')) == pytest.approx(0.0)
     assert float(drive.findtext('torque_limit')) == pytest.approx(0.35)
     assert float(drive.findtext('acceleration')) == pytest.approx(1.0)

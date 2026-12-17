@@ -36,7 +36,7 @@
             <collision><origin xyz="0.108 0 0.109"/><geometry><box size="0.292 0.256 0.098"/></geometry></collision>
             <collision><origin xyz="0.51 0 -0.044"/><geometry><box size="0.02 0.306 0.042"/></geometry></collision>
             <collision><origin xyz="-0.11 0 -0.044"/><geometry><box size="0.02 0.306 0.042"/></geometry></collision>
-            <xacro:box_inertia m="2" w="${length}" d="${width}" h="${height}" origin_xyz="0.2 0 0"/>
+            <xacro:box_inertia m="${masses.body}" w="${length}" d="${width}" h="${height}" origin_xyz="${rigid.body_x} 0 ${rigid.body_z}"/>
         </link>
 
         <gazebo reference="base_link">

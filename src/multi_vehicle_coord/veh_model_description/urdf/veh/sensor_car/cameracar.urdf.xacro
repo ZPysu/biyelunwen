@@ -27,7 +27,7 @@
                     <box size="0.02 0.10 0.02"/>
                 </geometry>
             </collision>
-            <xacro:box_inertia m="0.01" w="0.02" d="0.10" h="0.02" origin_xyz="-0.01 0 0"/>
+            <xacro:box_inertia m="${masses.camera}" w="0.02" d="0.10" h="0.02" origin_xyz="-0.01 0 0"/>
         </link>
 
         <!-- ===== 光学坐标系: z前/x右/y下，需从 camera_link 旋转 -90°roll -90°yaw ===== -->

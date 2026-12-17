@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="thesis_vehicle">
-    <xacro:property name="profile_file" value="$(find veh_model_description)/config/inspection_vehicle.yaml"/>
-    <xacro:property name="car" value="${xacro.load_yaml(profile_file).physical}"/>
+    <xacro:arg name="vehicle_profile" default="$(find veh_model_description)/config/inspection_vehicle.yaml"/>
+    <xacro:arg name="vehicle_namespace" default="/"/>
+    <xacro:arg name="frame_prefix" default=""/>
+    <xacro:property name="profile_file" value="$(arg vehicle_profile)"/>
+    <xacro:property name="vehicle_cfg" value="${xacro.load_yaml(profile_file)}"/>
+    <xacro:property name="car" value="${vehicle_cfg.physical}"/>
+    <xacro:property name="masses" value="${vehicle_cfg.mass}"/>
+    <xacro:property name="rigid" value="${vehicle_cfg.inertial}"/>
+    <xacro:property name="tire" value="${vehicle_cfg.wheel_contact}"/>
     <xacro:property name="wheel_z" value="${car.radius - car.base_height}"/>
     <xacro:arg name="gps_noise_stddev" default="2.0"/>
     <xacro:arg name="steering_pid_p" default="5.0"/>
     <xacro:arg name="steering_pid_d" default="0.10"/>
-    <xacro:arg name="linear_velocity_pid_p" default="0.2"/>
+    <xacro:arg name="linear_velocity_pid_p" default="0.02"/>
     <xacro:arg name="linear_velocity_pid_d" default="0.0"/>
 
     <!-- ================================================================
@@ -83,7 +90,7 @@
 
     <!-- ===== 车身底盘 ===== -->
     <!-- ◆ 车身尺寸: length(长) width(宽) height(高) 单位 m -->
-    <!-- ◆ 主箱体质量: 在 basecar.urdf.xacro 中 box_inertia 的 m 参数 -->
+    <!-- ◆ 主箱体质量: 见 inspection_vehicle.yaml 的 mass.body，质心见 inertial -->
     <xacro:base_xacro length="0.6" width="0.3" height="0.12"/>
 
     <!-- ===== 传感器位置 ===== -->

@@ -25,7 +25,7 @@ def generate_test_description():
             'steering_pid_p': os.environ.get('STEERING_PID_P', '5.0'),
             'steering_pid_d': os.environ.get('STEERING_PID_D', '0.10'),
             'linear_velocity_pid_p': os.environ.get(
-                'LINEAR_VELOCITY_PID_P', '0.2'),
+                'LINEAR_VELOCITY_PID_P', '0.02'),
             'linear_velocity_pid_d': os.environ.get(
                 'LINEAR_VELOCITY_PID_D', '0.0'),
         }.items(),
