@@ -1,0 +1,4 @@
+# 与 100 Hz IMU 共用 10 ms 的时钟更新周期，保留前端的时间有效性检查。
+gazebo:
+  ros__parameters:
+    publish_rate: 100.0

@@ -43,6 +43,8 @@ struct Particle
   double yaw{0.0};       ///< 航向角 theta（rad，范围 [-pi, pi)）
   double velocity{0.0};  ///< 纵向速度 v（m/s，非负）
   double weight{1.0};    ///< 归一化权重（全体粒子权重之和为 1）
+  double window_speed{0.0};  ///< 本窗采样平均速度 (m/s)
+  double window_rate{0.0};   ///< 本窗采样横摆率 (rad/s)
 };
 
 /// 粒子集的加权状态估计结果（均值、方差）。
@@ -55,6 +57,7 @@ struct StateEstimate
   double covariance_x{0.0};    ///< x 方向的加权方差
   double covariance_y{0.0};    ///< y 方向的加权方差
   double covariance_yaw{0.0};  ///< 航向的加权方差（角度差经环绕归一化）
+  double covariance_xy{0.0};  ///< 平面位置互协方差
 };
 
 /// 粒子滤波器核心实现（纯 C++，无 ROS 依赖）。
@@ -154,6 +157,68 @@ public:
         particle = Particle{};
       }
     }
+  }
+
+  // 同一窗口只采样一次。窗内观测引起重采样时，子粒子继承余下的运动。
+  void begin_window(double speed, double speed_sigma, double rate, double rate_sigma)
+  {
+    std::normal_distribution<double> normal(0.0, 1.0);
+    for (auto & p : particles_) {
+      p.window_speed = speed + speed_sigma * normal(generator_);
+      p.window_rate = rate + rate_sigma * normal(generator_);
+    }
+  }
+
+  // 编码器约束整窗路程，匀加速近似给出窗内速度及末速。
+  // 横摆率在窗内取均值，积分线性速度和旋转方向，分段与一次传播等价。
+  void advance_window(double from, double to, double duration, double accel)
+  {
+    const double dt = to - from;
+    if (dt <= 0.0) {return;}
+    for (auto & p : particles_) {
+      move_in_window(p, from, to, duration, accel);
+      p.velocity = std::max(0.0, p.window_speed + accel * (to - 0.5 * duration));
+    }
+  }
+
+  // 同一积分也可从窗末沿原轨迹回到测距时刻。只移动粒子副本，不改变原窗末状态。
+  static void move_in_window(Particle & p, double from, double to, double duration, double accel)
+  {
+    const double dt = to - from;
+    const double half = 0.5 * p.window_rate * dt;
+    const double mid = p.yaw + half;
+    const double speed = p.window_speed + 0.5 * accel * (from + to - duration);
+    const bool small = std::abs(half) < 1e-4;
+    const double sinc = small ? 1.0 - half * half / 6.0 : std::sin(half) / half;
+    const double along = speed * dt * sinc;
+    const double across = 0.5 * accel * dt * dt *
+      (small ? half / 3.0 : (sinc - std::cos(half)) / half);
+    p.x += along * std::cos(mid) - across * std::sin(mid);
+    p.y += along * std::sin(mid) + across * std::cos(mid);
+    p.yaw = normalize_angle(p.yaw + 2.0 * half);
+  }
+
+  // 用更新前的天线粒子云计算二维新息。预测离散度只参与新息归一化，
+  // 逐粒子似然仍仅使用调整后的观测方差，避免重复计入预测不确定性。
+  double gps_nis(double x, double y, double arm, double variance) const
+  {
+    double mx = 0.0, my = 0.0;
+    for (const auto & p : particles_) {
+      mx += p.weight * (p.x + arm * std::cos(p.yaw));
+      my += p.weight * (p.y + arm * std::sin(p.yaw));
+    }
+    double xx = variance, yy = variance, xy = 0.0;
+    for (const auto & p : particles_) {
+      const double dx = p.x + arm * std::cos(p.yaw) - mx;
+      const double dy = p.y + arm * std::sin(p.yaw) - my;
+      xx += p.weight * dx * dx;
+      yy += p.weight * dy * dy;
+      xy += p.weight * dx * dy;
+    }
+    const double dx = x - mx, dy = y - my;
+    const double nis = (yy * dx * dx - 2.0 * xy * dx * dy + xx * dy * dy) /
+      (xx * yy - xy * xy);
+    return nis;
   }
 
   /// 速度观测混合（/cmd_vel 指令作为辅助速度约束，而非真实轮速观测）。
@@ -349,6 +414,7 @@ public:
       const double dyaw = normalize_angle(particle.yaw - estimate.yaw);
       estimate.covariance_x += particle.weight * dx * dx;
       estimate.covariance_y += particle.weight * dy * dy;
+      estimate.covariance_xy += particle.weight * dx * dy;
       estimate.covariance_yaw += particle.weight * dyaw * dyaw;
     }
     return estimate;

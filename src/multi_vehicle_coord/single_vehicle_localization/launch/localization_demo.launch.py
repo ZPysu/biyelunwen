@@ -90,7 +90,7 @@ def generate_launch_description():
         executable='particle_filter_node',
         parameters=[localization_yaml, {
             'use_sim_time': True,
-            'use_motion_imu': True,
+            'use_motion_window': True,
             'particle_count': launch.substitutions.LaunchConfiguration(
                 'particle_count'),
             'random_seed': launch.substitutions.LaunchConfiguration('random_seed'),

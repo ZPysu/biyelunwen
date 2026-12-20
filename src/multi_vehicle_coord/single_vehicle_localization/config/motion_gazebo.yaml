@@ -4,6 +4,8 @@ motion_frontend:
     remove_gravity: true
     # level_gyro 需要水平静止启动，message 仅用于历史姿态对照。
     gravity_source: level_gyro
+    # 仅适用于当前平地刚性巡检车。持续坡道或非水平平台设为 0，禁用回正。
+    level_return_tau_s: 0.5
     gravity_mps2: 9.81
     imu_seed: 42
     # 顺序 x/y/z。白噪声和上电偏置由 Gazebo IMU 产生，以下为额外误差，待实测。

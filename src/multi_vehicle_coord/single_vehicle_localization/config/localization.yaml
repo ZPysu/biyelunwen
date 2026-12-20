@@ -10,6 +10,12 @@ particle_filter_node:
     particle_count: 500
     random_seed: 42
     # 轴距、GPS 杆臂、等效中心角上限默认读取 inspection_vehicle.yaml 的构建值
+    # demo 启用同步窗口；旧 IMU 入口默认不启用 GPS 自适应。
+    # 0.2 s 窗口横摆率误差量级，取 12 月 19 日单次记录，实车待标定。
+    window_rate_stddev: 0.001685
+    # 二维卡方分位数同时作为平滑降权的半权尺度。
+    gps_confidence: 0.95
+    # 下列指令与 IMU 预测参数仅用于旧模式。
     imu_accel_bias: 0.1
     process_accel_stddev: 0.10
     process_steer_stddev: 0.02

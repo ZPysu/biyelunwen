@@ -17,7 +17,7 @@ if(NOT profile_result EQUAL 0)
   message(FATAL_ERROR "Invalid inspection vehicle configuration")
 endif()
 include_directories(include "${profile_dir}/include")
-install(FILES "${profile_dir}/inspection_vehicle.yaml" DESTINATION share/${PROJECT_NAME}/config)
+install(FILES "${profile_dir}/inspection_vehicle.yaml" config/gazebo_clock.yaml DESTINATION share/${PROJECT_NAME}/config)
 install(DIRECTORY include/ "${profile_dir}/include/" DESTINATION include)
 ament_export_include_directories(include)
 find_package(rclcpp REQUIRED)
@@ -28,6 +28,7 @@ find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/EncoderCounts.msg" "msg/EncoderWindow.msg" "msg/MotionWindow.msg"
+  "msg/IndependentState.msg" "msg/UwbRange.msg"
   DEPENDENCIES builtin_interfaces)
 ament_export_dependencies(rosidl_default_runtime)
 rosidl_get_typesupport_target(encoder_types ${PROJECT_NAME} rosidl_typesupport_cpp)

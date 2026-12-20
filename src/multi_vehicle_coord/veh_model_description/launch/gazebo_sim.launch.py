@@ -128,6 +128,8 @@ def generate_launch_description():
     declare = launch.actions.DeclareLaunchArgument
     return launch.LaunchDescription([
         action_declare_world, action_declare_model, action_declare_gps_noise, action_declare_gui,
+        # 沿用 gazebo_ros 的参数名，保留显式传入自定义文件的用法。
+        declare('params_file', default_value=pkg_share + '/config/gazebo_clock.yaml'),
         action_declare_steering_pid_p, action_declare_steering_pid_d,
         action_declare_velocity_pid_p, action_declare_velocity_pid_d,
         declare('vehicle_name', default_value=''),
@@ -143,6 +145,7 @@ def generate_launch_description():
                 [get_package_share_directory('gazebo_ros'), '/launch', '/gazebo.launch.py']),
             condition=launch.conditions.IfCondition(LaunchConfiguration('start_gazebo')),
             launch_arguments={'world': LaunchConfiguration('world'), 'verbose': 'true',
-                              'gui': LaunchConfiguration('gui')}.items()),
+                              'gui': LaunchConfiguration('gui'),
+                              'params_file': LaunchConfiguration('params_file')}.items()),
         launch.actions.OpaqueFunction(function=_vehicle, args=[pkg_share]),
     ])

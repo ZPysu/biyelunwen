@@ -71,6 +71,11 @@ public:
     if (use_orientation_ && simulation_) {
       RCLCPP_WARN(get_logger(), "姿态对照模式：使用 Gazebo 提供的姿态，不能作为实车估计结果");
     }
+    // 平地约束仅在明确给出时间常数时启用。实车与姿态对照路径默认不使用。
+    level_tau_ = declare_parameter("level_return_tau_s", 0.0);
+    if (!std::isfinite(level_tau_) || level_tau_ < 0.0) {
+      throw std::invalid_argument("level_return_tau_s 必须是非负有限秒数");
+    }
     model_.configure(*this, simulation_);
     measured_pub_ = create_publisher<Imu>("motion/imu_raw", rclcpp::SensorDataQoS());
     low_ = positive("scale_low", 1.0);
@@ -268,6 +273,14 @@ private:
       const double norm = omega.norm();
       if (norm > 1e-12) {
         up_ = (Eigen::AngleAxisd(-norm * dt, omega / norm) * up_).normalized();
+      }
+      // 已知水平路面、刚性底盘时，短时倾斜沿用陀螺增量，缓慢衰减累积的倾角误差。
+      // 用测量时间而非回调到达时间。对两个水平分量同时约束，避免转弯把
+      // 累积的横滚误差投影到纵向。禁止把驱动加速度、转弯向心加速度当作重力。
+      if (level_tau_ > 0.0) {
+        const double keep = std::exp(-dt / level_tau_);
+        const Vec corrected_up = keep * up_ + (1.0 - keep) * Vec::UnitZ();
+        if (corrected_up.squaredNorm() > 1e-12) {up_ = corrected_up.normalized();}
       }
       a -= gravity_ * up_.x();
     }
@@ -478,7 +491,7 @@ private:
   std::deque<RestSample> still_;
   std::deque<Sample> window_, gyros_;
   ImuMeasurement model_;
-  double model_time_{-1}, gravity_{9.81};
+  double model_time_{-1}, gravity_{9.81}, level_tau_{0.0};
   bool use_orientation_{false};
   Vec gyro_zero_{Vec::Zero()}, up_{Vec::UnitZ()};
   rclcpp::Publisher<Imu>::SharedPtr measured_pub_;
