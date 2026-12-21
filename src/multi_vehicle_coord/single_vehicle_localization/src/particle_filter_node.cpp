@@ -245,6 +245,21 @@ private:
     return quiet;
   }
 
+  // 只在起点初始化、时钟回退或手动重定位时同步先验，正常运行时分别递推。
+  void initialize_cooperative()
+  {
+    if (coop_pub_) {
+      cooperative_ = std::make_unique<ParticleFilterCore>(filter_);
+    }
+  }
+
+  template<typename Action>
+  void for_each_filter(Action action)
+  {
+    action(filter_);
+    if (cooperative_) {action(*cooperative_);}
+  }
+
   void initialize_from_start()
   {
     filter_.initialize(
@@ -252,6 +267,7 @@ private:
       get_parameter("initial_position_stddev").as_double(),
       get_parameter("initial_yaw_stddev").as_double(),
       get_parameter("initial_velocity_stddev").as_double());
+    initialize_cooperative();
   }
 
   void observe_clock()
@@ -271,10 +287,10 @@ private:
   }
 
   // 当前节点由单线程执行器驱动。只缓存尚未覆盖的观测，不回滚已完成的窗口。
-  void schedule(const builtin_interfaces::msg::Time & stamp, std::function<void()> update)
+  void schedule(const builtin_interfaces::msg::Time & stamp, std::function<void(ParticleFilterCore &)> update)
   {
     if (!motion_ready_) {return;}
-    if (!use_window_) {update(); return;}
+    if (!use_window_) {update(filter_); return;}
     observe_clock();
     const auto ns = rclcpp::Time(stamp).nanoseconds();
     if (ns < last_imu_time_.nanoseconds()) {return;}
@@ -302,9 +318,11 @@ private:
     const bool quiet = quiet_encoder_window(*m, duration);
     // 保留实际累计脉冲对应的路程，静止时不注入行驶噪声或积分陀螺零漂。
     const double accel = quiet ? 0.0 : m->accel_mps2;
-    filter_.begin_window(
-      m->speed_mps, quiet ? 0.0 : std::sqrt(m->speed_variance),
-      quiet ? 0.0 : m->gyro_radps, quiet ? 0.0 : window_rate_sigma_);
+    for_each_filter([&](ParticleFilterCore & pf) {
+      pf.begin_window(
+        m->speed_mps, quiet ? 0.0 : std::sqrt(m->speed_variance),
+        quiet ? 0.0 : m->gyro_radps, quiet ? 0.0 : window_rate_sigma_);
+    });
     // 手动重定位可能落在窗内，只传播重定位以后的那一段。
     const auto begin = std::max(start, reset_stamp_);
     double elapsed = (begin - start) * 1e-9;
@@ -312,16 +330,21 @@ private:
       auto event = pending_.begin();
       if (event->first >= begin) {
         const double next = (event->first - start) * 1e-9;
-        filter_.advance_window(elapsed, next, duration, accel);
+        // 同一条本车观测在各自的预测分布上更新一次。
+        for_each_filter([&](ParticleFilterCore & pf) {
+          pf.advance_window(elapsed, next, duration, accel);
+          event->second(pf);
+        });
         elapsed = next;
-        event->second();
       }
       pending_.erase(event);
     }
-    filter_.advance_window(elapsed, duration, duration, accel);
+    for_each_filter([&](ParticleFilterCore & pf) {
+      pf.advance_window(elapsed, duration, duration, accel);
+    });
     last_imu_time_ = rclcpp::Time(m->finish, get_clock()->get_clock_type());
     publish_estimate();
-    if (coop_pub_) {publish_cooperative(begin, end, duration, accel);}
+    if (cooperative_) {publish_cooperative(begin, end, duration, accel);}
   }
 
   /// /cmd_vel 回调：缓存目标线速度与转角。
@@ -380,10 +403,12 @@ private:
     {
       return;
     }
-    schedule(message->header.stamp, [this, message]() {apply_gps(message);});
+    schedule(message->header.stamp,
+      [this, message](ParticleFilterCore & pf) {apply_gps(pf, message);});
   }
 
-  void apply_gps(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr & message)
+  void apply_gps(
+    ParticleFilterCore & pf, const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr & message)
   {
     if (use_window_ && drive_state_ == DriveState::Parked) {
       RCLCPP_DEBUG(get_logger(), "停车保持：略过本帧 GPS，不累计至起步后");
@@ -395,7 +420,7 @@ private:
     double variance = std::max(0.0025, nominal);
     if (gps_threshold_ > 0.0) {
       const auto & pos = message->pose.pose.position;
-      const double nis = filter_.gps_nis(pos.x, pos.y, antenna_offset_, variance);
+      const double nis = pf.gps_nis(pos.x, pos.y, antenna_offset_, variance);
       if (!std::isfinite(nis) || nis < 0.0) {return;}
       // 用二维卡方分位数作为 Cauchy 半权尺度，超限仅用于诊断。
       // 当前观测独立计算，不向下一帧累乘放大倍数。
@@ -405,10 +430,10 @@ private:
         get_logger(), "GPS NIS %.4f 卡方超限 %d 当帧方差倍率 %.4f",
         nis, static_cast<int>(nis > gps_threshold_), scale);
     }
-    filter_.update_gps(
+    pf.update_gps(
       message->pose.pose.position.x, message->pose.pose.position.y,
       std::sqrt(variance), antenna_offset_);
-    resample_if_needed();
+    resample_if_needed(pf);
   }
 
   /// /map 回调：用已知栅格地图构建 LiDAR 似然场距离场。
@@ -433,10 +458,12 @@ private:
   {
     if (!motion_ready_) {return;}
     if (!use_lidar_ || !likelihood_field_.ready()) {return;}
-    schedule(message->header.stamp, [this, message]() {apply_scan(message);});
+    schedule(message->header.stamp,
+      [this, message](ParticleFilterCore & pf) {apply_scan(pf, message);});
   }
 
-  void apply_scan(const sensor_msgs::msg::LaserScan::SharedPtr & message)
+  void apply_scan(
+    ParticleFilterCore & pf, const sensor_msgs::msg::LaserScan::SharedPtr & message)
   {
     // 1) 抽稀并过滤激光束（保留有限且量程内的读数）
     std::vector<std::pair<double, double>> beams;
@@ -446,9 +473,9 @@ private:
       beams.emplace_back(range, message->angle_min + static_cast<double>(index) * message->angle_increment);
     }
     if (beams.size() < 5) {return;}
-    std::vector<double> log_likelihoods(filter_.particles().size(), 0.0);
-    for (std::size_t i = 0; i < filter_.particles().size(); ++i) {
-      const auto & particle = filter_.particles()[i];
+    std::vector<double> log_likelihoods(pf.particles().size(), 0.0);
+    for (std::size_t i = 0; i < pf.particles().size(); ++i) {
+      const auto & particle = pf.particles()[i];
       // 粒子位于障碍格内：施加 -50 惩罚，快速淘汰该假设
       if (likelihood_field_.distance_at(particle.x, particle.y) == 0.0) {
         log_likelihoods[i] = -50.0;
@@ -465,8 +492,8 @@ private:
       // 按当前帧有效束数归一化，避免相关多束观测使权重过度集中。
       log_likelihoods[i] /= static_cast<double>(beams.size());
     }
-    filter_.apply_log_likelihood(log_likelihoods);
-    resample_if_needed();
+    pf.apply_log_likelihood(log_likelihoods);
+    resample_if_needed(pf);
   }
 
   /// /initialpose 回调：按给定位姿和协方差重新初始化粒子分布。
@@ -482,6 +509,7 @@ private:
       message->pose.pose.position.x, message->pose.pose.position.y, yaw, 0.0,
       std::sqrt(std::max(0.0025, message->pose.covariance[0])),
       std::sqrt(std::max(0.0001, message->pose.covariance[35])), 0.10);
+    initialize_cooperative();
     reset_motion_state();
     if (use_window_) {reset_stamp_ = now().nanoseconds();}
     // 重置时间锚点与发布状态，避免新旧位姿时间戳冲突
@@ -490,23 +518,21 @@ private:
     resample_count_ = 0;
   }
 
-  /// 条件重采样：Neff < N/2 时执行低方差重采样，并发布统计量。
-  /// Neff 在重采样前计算并发布，反映本次更新后的粒子退化程度。
-  void resample_if_needed()
+  // 两套粒子按各自的有效粒子数重采样。原统计话题只反映独立 PF。
+  void resample_if_needed(ParticleFilterCore & pf)
   {
-    const double neff_before = filter_.effective_sample_size();
-    if (filter_.effective_sample_size() < 0.5 * filter_.particles().size()) {
-      filter_.low_variance_resample();
-      ++resample_count_;
+    const double neff_before = pf.effective_sample_size();
+    if (neff_before < 0.5 * pf.particles().size()) {
+      pf.low_variance_resample();
+      if (&pf == &filter_) {++resample_count_;}
     }
-    publish_statistics(neff_before);
+    if (&pf == &filter_) {publish_statistics(neff_before);}
   }
 
-  // 只对当前独立后验的副本修正。各车对外仅共享未经测距修正的状态，
-  // 不把相同邻车信息经协同结果传回，也不把旧测距带入下一窗。
+  // 每个邻车只用当前窗内的最新测距，协同后验留在本车，不回写独立 PF。
   void publish_cooperative(int64_t begin, int64_t end, double duration, double accel)
   {
-    auto local = filter_;
+    auto & local = *cooperative_;
     std_msgs::msg::UInt64 used;
     for (const auto & item : peers_) {
       const auto & peer = item.second;
@@ -548,7 +574,9 @@ private:
       local.apply_log_likelihood(log_likelihood);
       ++used.data;
     }
+    // 先输出本窗加权估计，再为下一窗按需重采样。无测距时延续本车预测和观测更新。
     coop_pub_->publish(make_pose(local.estimate()));
+    if (used.data > 0) {resample_if_needed(local);}
     used_pub_->publish(used);
   }
 
@@ -629,7 +657,8 @@ private:
     std_msgs::msg::UInt64 count; count.data = resample_count_; resample_publisher_->publish(count);
   }
 
-  ParticleFilterCore filter_;          ///< 粒子滤波核心
+  ParticleFilterCore filter_;  ///< 仅使用本车观测，负责对外共享
+  std::unique_ptr<ParticleFilterCore> cooperative_;  ///< 三车模式下保留协同后验
   LikelihoodField likelihood_field_;   ///< 激光似然场
   bool motion_ready_{true};
   bool use_window_{false};
@@ -637,7 +666,7 @@ private:
   bool last_zero_{false};
   double window_rate_sigma_{}, gps_threshold_{};
   rclcpp::Subscription<Window>::SharedPtr window_sub_;
-  std::multimap<std::int64_t, std::function<void()>> pending_;
+  std::multimap<std::int64_t, std::function<void(ParticleFilterCore &)>> pending_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_sub_;
   double initial_x_{}, initial_y_{}, initial_yaw_{};
   double wheelbase_{}, antenna_offset_{}, imu_bias_{0.1};
