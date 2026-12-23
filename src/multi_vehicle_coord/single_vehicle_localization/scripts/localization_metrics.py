@@ -19,7 +19,7 @@ class LocalizationMetrics(Node):
         self.declare_parameter('output_file', '/tmp/localization_metrics.csv')
         self.declare_parameter('gps_noise_stddev', 2.0)
         self.declare_parameter('random_seed', 42)
-        self.declare_parameter('use_lidar', False)
+        self.declare_parameter('use_lidar', True)
         self.declare_parameter('truth_topic', '/odom')
         self.declare_parameter('max_truth_gap', 0.1)
         self.truth_buffer = deque(maxlen=300)

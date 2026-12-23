@@ -2,10 +2,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <string>
 #include "veh_model_description/msg/independent_state.hpp"
+#include "veh_model_description/msg/pf_window_diagnostics.hpp"
 #include "veh_model_description/msg/uwb_range.hpp"
 #include <memory>
 #include <utility>
@@ -38,6 +42,7 @@
 //   /cmd_vel        —— 控制指令，提供速度混合与目标转角
 //   /gps/local_pose —— GPS 位置观测，触发观测更新 + 条件重采样
 //   /scan           —— 激光扫描，触发似然场观测更新（use_lidar=true 时）
+//   /camera_sensor/points —— 前视深度点云，匹配已知地图
 //   /map            —— 已知占据栅格地图，构建似然场距离场
 //   /initialpose    —— 手动初始化粒子分布
 // 输出：
@@ -68,16 +73,23 @@ public:
     // 单独启动保留历史原始 IMU 基线。运动前端已扣偏，禁止二次扣除。
     use_window_ = declare_parameter("use_motion_window", false);
     vehicle_id_ = declare_parameter<std::string>("vehicle_id", "");
+    if (use_window_) {
+      diagnostics_pub_ = create_publisher<Diagnostics>("pf/window_diagnostics", 10);
+    }
     if (use_window_ && !vehicle_id_.empty()) {
       coop_pub_ = create_publisher<Pose>("pf/cooperative_pose", 10);
       used_pub_ = create_publisher<std_msgs::msg::UInt64>("pf/used_ranges", 10);
       range_sub_ = create_subscription<Range>(
         "/uwb/ranges", rclcpp::SensorDataQoS(), [this](Range::ConstSharedPtr m) {
-          if (m->vehicle_a != vehicle_id_ && m->vehicle_b != vehicle_id_) {return;}
+          if (!m->valid || m->vehicle_a == m->vehicle_b ||
+            !std::isfinite(m->distance_m) || m->distance_m <= 0.0 ||
+            !std::isfinite(m->variance) || m->variance <= 0.0) {return;}
+          const bool own = m->vehicle_a == vehicle_id_ || m->vehicle_b == vehicle_id_;
           auto it = peers_.find(m->vehicle_a == vehicle_id_ ? m->vehicle_b : m->vehicle_a);
-          if (it == peers_.end() || !m->valid || !std::isfinite(m->distance_m) ||
-            m->distance_m <= 0.0 || !std::isfinite(m->variance) || m->variance <= 0.0) {return;}
-          auto & ranges = it->second.ranges;
+          if (it == peers_.end()) {return;}
+          // 两辆邻车之间的第三边只用于一致性判断，不参与本车粒子更新。
+          if (!own && (peers_.size() != 2 || !peers_.count(m->vehicle_b))) {return;}
+          auto & ranges = own ? it->second.ranges : cross_ranges_;
           ranges[rclcpp::Time(m->stamp).nanoseconds()] = m;
           while (ranges.size() > 10) {ranges.erase(ranges.begin());}
         });
@@ -130,7 +142,7 @@ public:
     max_steer_ = inspection_vehicle::checked_center(
       declare_parameter("max_steer", inspection_vehicle::max_center()), wheelbase_);              // 等效中心转角上限（rad）
     // ---------------- LiDAR 似然场参数 ----------------
-    use_lidar_ = declare_parameter("use_lidar", false);               // LiDAR 融合开关
+    use_lidar_ = declare_parameter("use_lidar", true);               // LiDAR 融合开关
     beam_step_ = static_cast<int>(std::max<int64_t>(1, declare_parameter<int>("beam_step", 8)));
     sigma_hit_ = declare_parameter("sigma_hit", 0.20);                // 命中高斯标准差（m）
     z_hit_ = declare_parameter("z_hit", 0.90);                        // 命中权重
@@ -173,6 +185,15 @@ public:
       std::bind(&ParticleFilterNode::on_map, this, std::placeholders::_1));
     scan_subscription_ = create_subscription<sensor_msgs::msg::LaserScan>(
       "scan", rclcpp::SensorDataQoS(), std::bind(&ParticleFilterNode::on_scan, this, std::placeholders::_1));
+    camera_x_ = declare_parameter("camera_x", 0.52);
+    camera_hfov_ = declare_parameter("camera_hfov", 1.5009831567);
+    if (!std::isfinite(camera_x_) || !(camera_hfov_ > 0 && camera_hfov_ < M_PI)) {
+      throw std::invalid_argument("深度相机安装位置或视场无效");
+    }
+    camera_frame_ = (vehicle_id_.empty() ? "" : vehicle_id_ + "/") + std::string("camera_optical_link");
+    cloud_subscription_ = create_subscription<Cloud>(
+      "camera_sensor/points", rclcpp::SensorDataQoS().keep_last(1),
+      std::bind(&ParticleFilterNode::on_cloud, this, std::placeholders::_1));
     // ---------------- 定时器 ----------------
     // 位姿与粒子云分频发布：位姿 30Hz（约 33ms），粒子云 5Hz（200ms）
     publish_timer_ = create_wall_timer(
@@ -196,6 +217,20 @@ private:
   };
   std::string vehicle_id_;
   std::map<std::string, Peer> peers_;
+  std::map<int64_t, Range::ConstSharedPtr> cross_ranges_;
+  State independent_;  ///< 本窗已发布的本车独立状态
+  using Diagnostics = veh_model_description::msg::PfWindowDiagnostics;
+  Diagnostics diagnostics_;
+  rclcpp::Publisher<Diagnostics>::SharedPtr diagnostics_pub_;
+  enum Sensor : size_t {Gps = 0, Scan = 1, Camera = 2};
+  struct Observation {
+    Sensor sensor;
+    std::function<void(ParticleFilterCore &)> apply;
+  };
+  static constexpr int confirm_windows = 3;
+  bool held_once_{false};
+  std::string suspect_;
+  int suspect_windows_{0};
   rclcpp::Publisher<State>::SharedPtr state_pub_;
   rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr coop_pub_;
   rclcpp::Publisher<std_msgs::msg::UInt64>::SharedPtr used_pub_;
@@ -211,6 +246,11 @@ private:
     drive_state_ = DriveState::Initial;
     last_zero_ = false;
     pending_.clear();
+    diagnostics_ = Diagnostics{};
+    held_once_ = false;
+    cross_ranges_.clear();
+    suspect_.clear();
+    suspect_windows_ = 0;
     for (auto & entry : peers_) {
       entry.second.states.clear();
       entry.second.ranges.clear();
@@ -287,16 +327,23 @@ private:
   }
 
   // 当前节点由单线程执行器驱动。只缓存尚未覆盖的观测，不回滚已完成的窗口。
-  void schedule(const builtin_interfaces::msg::Time & stamp, std::function<void(ParticleFilterCore &)> update)
+  void schedule(Sensor sensor, const builtin_interfaces::msg::Time & stamp,
+    std::function<void(ParticleFilterCore &)> update)
   {
     if (!motion_ready_) {return;}
     if (!use_window_) {update(filter_); return;}
     observe_clock();
     const auto ns = rclcpp::Time(stamp).nanoseconds();
-    if (ns < last_imu_time_.nanoseconds()) {return;}
-    pending_.emplace(ns, std::move(update));
+    if (ns < last_imu_time_.nanoseconds()) {
+      ++diagnostics_.late[sensor];
+      return;
+    }
+    pending_.emplace(ns, Observation{sensor, std::move(update)});
     // 前端停发或窗口异常时限制积压，避免无限保留扫描数据。
-    while (pending_.size() > 64) {pending_.erase(pending_.begin());}
+    while (pending_.size() > 64) {
+      ++diagnostics_.overflow[pending_.begin()->second.sensor];
+      pending_.erase(pending_.begin());
+    }
   }
 
   void on_window(Window::ConstSharedPtr m)
@@ -311,6 +358,9 @@ private:
       !std::isfinite(m->gyro_radps) || !std::isfinite(m->accel_mps2)) {return;}
     const double duration = (end - start) * 1e-9;
     if (previous > 0 && previous != start) {
+      suspect_windows_ = 0;
+      suspect_.clear();
+      held_once_ = false;
       drive_state_ = DriveState::Initial;
       last_zero_ = false;
       RCLCPP_WARN(get_logger(), "运动窗口不连续，跳过缺口，未补推缺失路程");
@@ -325,6 +375,16 @@ private:
     });
     // 手动重定位可能落在窗内，只传播重定位以后的那一段。
     const auto begin = std::max(start, reset_stamp_);
+    bool has_scan = false, has_camera = false;
+    for (auto it = pending_.lower_bound(begin); it != pending_.end() && it->first <= end; ++it) {
+      has_scan |= it->second.sensor == Scan;
+      has_camera |= it->second.sensor == Camera;
+    }
+    shared_view_ = has_scan && has_camera;
+    diagnostics_.wheel_source = m->source;
+    diagnostics_.speed_mps = m->speed_mps;
+    diagnostics_.gyro_radps = quiet ? 0.0 : m->gyro_radps;
+    diagnostics_.accel_mps2 = accel;
     double elapsed = (begin - start) * 1e-9;
     while (!pending_.empty() && pending_.begin()->first <= end) {
       auto event = pending_.begin();
@@ -333,9 +393,11 @@ private:
         // 同一条本车观测在各自的预测分布上更新一次。
         for_each_filter([&](ParticleFilterCore & pf) {
           pf.advance_window(elapsed, next, duration, accel);
-          event->second(pf);
+          event->second.apply(pf);
         });
         elapsed = next;
+      } else {
+        ++diagnostics_.late[event->second.sensor];
       }
       pending_.erase(event);
     }
@@ -344,7 +406,11 @@ private:
     });
     last_imu_time_ = rclcpp::Time(m->finish, get_clock()->get_clock_type());
     publish_estimate();
+    diagnostics_.decision = "independent";
     if (cooperative_) {publish_cooperative(begin, end, duration, accel);}
+    diagnostics_.stamp = m->finish;
+    diagnostics_pub_->publish(diagnostics_);
+    diagnostics_ = Diagnostics{};
   }
 
   /// /cmd_vel 回调：缓存目标线速度与转角。
@@ -403,7 +469,7 @@ private:
     {
       return;
     }
-    schedule(message->header.stamp,
+    schedule(Gps, message->header.stamp,
       [this, message](ParticleFilterCore & pf) {apply_gps(pf, message);});
   }
 
@@ -433,12 +499,14 @@ private:
     pf.update_gps(
       message->pose.pose.position.x, message->pose.pose.position.y,
       std::sqrt(variance), antenna_offset_);
+    if (&pf == &filter_) {++diagnostics_.used[Gps];}
     resample_if_needed(pf);
   }
 
   /// /map 回调：用已知栅格地图构建 LiDAR 似然场距离场。
   void on_map(const nav_msgs::msg::OccupancyGrid::SharedPtr message)
   {
+    map_diagonal_ = std::hypot(message->info.width, message->info.height) * message->info.resolution;
     if (!likelihood_field_.set_map(
         message->info.width, message->info.height, message->info.resolution,
         message->info.origin.position.x, message->info.origin.position.y,
@@ -448,51 +516,110 @@ private:
     }
   }
 
-  /// /scan 回调：激光似然场观测更新。
-  /// 步骤：
-  ///   1) 按 beam_step 抽稀激光束，过滤无效/超量程读数；
-  ///   2) 对每个粒子，将各光束端点变换到世界系并查询距离场；
-  ///   3) 累计对数似然并按有效束数归一化；
-  ///   4) 通过 apply_log_likelihood 更新权重并条件重采样。
+  using Cloud = sensor_msgs::msg::PointCloud2;
+  using Beams = std::vector<std::pair<double, double>>;
+
   void on_scan(const sensor_msgs::msg::LaserScan::SharedPtr message)
   {
-    if (!motion_ready_) {return;}
-    if (!use_lidar_ || !likelihood_field_.ready()) {return;}
-    schedule(message->header.stamp,
-      [this, message](ParticleFilterCore & pf) {apply_scan(pf, message);});
-  }
-
-  void apply_scan(
-    ParticleFilterCore & pf, const sensor_msgs::msg::LaserScan::SharedPtr & message)
-  {
-    // 1) 抽稀并过滤激光束（保留有限且量程内的读数）
-    std::vector<std::pair<double, double>> beams;
-    for (std::size_t index = 0; index < message->ranges.size(); index += beam_step_) {
-      const double range = message->ranges[index];
-      if (!std::isfinite(range) || range < message->range_min || range > message->range_max) {continue;}
-      beams.emplace_back(range, message->angle_min + static_cast<double>(index) * message->angle_increment);
+    if (!motion_ready_ || !use_lidar_ || !likelihood_field_.ready()) {return;}
+    Beams beams;
+    for (size_t i = 0; i < message->ranges.size(); i += beam_step_) {
+      const double r = message->ranges[i];
+      if (!std::isfinite(r) || r < message->range_min || r > message->range_max) {continue;}
+      beams.emplace_back(r, message->angle_min + i * static_cast<double>(message->angle_increment));
     }
     if (beams.size() < 5) {return;}
-    std::vector<double> log_likelihoods(pf.particles().size(), 0.0);
-    for (std::size_t i = 0; i < pf.particles().size(); ++i) {
+    schedule(Scan, message->header.stamp,
+      [this, beams = std::move(beams), limit = message->range_max](ParticleFilterCore & pf) {
+        apply_map_observation(pf, Scan, beams, limit);
+      });
+  }
+
+  // 当前 Gazebo 深度插件发布有组织点云。只取光轴附近的一条水平切片，
+  // 避免地面和高处点投到二维障碍图。同一帧只缓存抽稀后的车体坐标，不保留整幅点云。
+  void on_cloud(Cloud::ConstSharedPtr msg)
+  {
+    if (!motion_ready_) {return;}
+    const auto reject = [this](const char * reason) {
+      ++diagnostics_.camera_rejected;
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "相机点云未采用：%s", reason);
+    };
+    if (!likelihood_field_.ready()) {reject("等待地图"); return;}
+    if (msg->header.frame_id != camera_frame_) {reject("光学坐标系不匹配"); return;}
+    const size_t width = msg->width, height = msg->height, step = msg->point_step;
+    if (height < 2 || width < 5 || step < 12 || msg->is_bigendian) {
+      reject("需要小端有组织 XYZ 点云"); return;
+    }
+    // 兼容部分 Gazebo 插件把整帧长度写入 row_step 的情况，只在紧密排列时回退。
+    const size_t packed = width * step;
+    size_t stride = msg->row_step;
+    if (msg->data.size() % height == 0 && msg->data.size() / height == packed) {
+      stride = packed;
+    }
+    if (stride < packed || stride > msg->data.size() / height) {
+      reject("行宽与数据长度不符"); return;
+    }
+    size_t ox = step, oy = step, oz = step;
+    for (const auto & field : msg->fields) {
+      if (field.datatype != sensor_msgs::msg::PointField::FLOAT32 || field.count != 1 ||
+        field.offset > step - sizeof(float)) {continue;}
+      if (field.name == "x") {ox = field.offset;}
+      if (field.name == "y") {oy = field.offset;}
+      if (field.name == "z") {oz = field.offset;}
+    }
+    if (ox == step || oy == step || oz == step) {reject("缺少 XYZ 字段"); return;}
+    const auto * row = msg->data.data() + ((height - 1) / 2) * stride;
+    Beams beams;
+    // 保持与 360 束激光抽稀后近似的角采样密度，至少保留五个候选点。
+    const size_t count = std::min(width, std::max<size_t>(
+        5, static_cast<size_t>(std::ceil(camera_hfov_ * 180.0 / M_PI / beam_step_))));
+    for (size_t i = 0; i < count; ++i) {
+      const auto * point = row + ((2 * i + 1) * width / (2 * count)) * step;
+      float x, y, z;
+      std::memcpy(&x, point + ox, sizeof(x));
+      std::memcpy(&y, point + oy, sizeof(y));
+      std::memcpy(&z, point + oz, sizeof(z));
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || z <= 0) {continue;}
+      // camera_optical_link 的 z 向前、x 向右。水平安装，后轴中心为本车定位原点。
+      const double forward = camera_x_ + z, left = -x;
+      const double range = std::hypot(forward, left);
+      if (range > map_diagonal_) {continue;}
+      beams.emplace_back(range, std::atan2(left, forward));
+    }
+    if (beams.size() < 5) {reject("有效深度点不足"); return;}
+    schedule(Camera, msg->header.stamp, [this, beams = std::move(beams)](ParticleFilterCore & pf) {
+      apply_map_observation(pf, Camera, beams, map_diagonal_);
+    });
+  }
+
+  void apply_map_observation(
+    ParticleFilterCore & pf, Sensor sensor, const Beams & beams, double range_max)
+  {
+    // 两类传感器同窗可用时分摊前方视场的地图信息。后方激光仍保留原权重。
+    // 这是对重叠视场的近似，未把相机像素当作大量独立测量。
+    const double camera_share = shared_view_ ? 0.5 * camera_hfov_ / (2.0 * M_PI) : 1.0;
+    std::vector<double> scores(pf.particles().size(), 0.0);
+    for (size_t i = 0; i < pf.particles().size(); ++i) {
       const auto & particle = pf.particles()[i];
-      // 粒子位于障碍格内：施加 -50 惩罚，快速淘汰该假设
       if (likelihood_field_.distance_at(particle.x, particle.y) == 0.0) {
-        log_likelihoods[i] = -50.0;
+        scores[i] = -50.0;
         continue;
       }
-      // 2)+3) 逐束计算端点的对数似然并累加
       for (const auto & [range, angle] : beams) {
-        const double world_angle = particle.yaw + angle;
-        const double endpoint_x = particle.x + range * std::cos(world_angle);
-        const double endpoint_y = particle.y + range * std::sin(world_angle);
-        log_likelihoods[i] += likelihood_field_.beam_log_likelihood(
-          endpoint_x, endpoint_y, message->range_max, sigma_hit_, z_hit_, z_rand_);
+        const double yaw = particle.yaw + angle;
+        const double weight = sensor == Camera ? camera_share :
+          (shared_view_ && std::abs(angle) <= camera_hfov_ / 2.0 ? 0.5 : 1.0);
+        scores[i] += weight * likelihood_field_.beam_log_likelihood(
+          particle.x + range * std::cos(yaw), particle.y + range * std::sin(yaw),
+          range_max, sigma_hit_, z_hit_, z_rand_);
       }
-      // 按当前帧有效束数归一化，避免相关多束观测使权重过度集中。
-      log_likelihoods[i] /= static_cast<double>(beams.size());
+      scores[i] /= static_cast<double>(beams.size());
     }
-    pf.apply_log_likelihood(log_likelihoods);
+    pf.apply_log_likelihood(scores);
+    if (&pf == &filter_) {
+      ++diagnostics_.used[sensor];
+      if (sensor == Camera) {diagnostics_.camera_points += beams.size();}
+    }
     resample_if_needed(pf);
   }
 
@@ -529,10 +656,109 @@ private:
     if (&pf == &filter_) {publish_statistics(neff_before);}
   }
 
+  // 独立状态短时匀速对齐；协同后验不参与可信度判断。
+  static State aligned(State s, int64_t t)
+  {
+    const double travel = s.speed_mps * ((t - rclcpp::Time(s.stamp).nanoseconds()) * 1e-9);
+    s.x += travel * std::cos(s.yaw);
+    s.y += travel * std::sin(s.yaw);
+    return s;
+  }
+
+  static const State * peer_state(const Peer & peer, int64_t begin, int64_t end, int64_t t)
+  {
+    auto it = peer.states.upper_bound(end);
+    if (it == peer.states.begin()) {return nullptr;}
+    --it;
+    const auto & s = *it->second;
+    if (!s.valid || !valid_state(s) || std::abs(t - it->first) > end - begin) {return nullptr;}
+    return &s;
+  }
+
+  static double projected_variance(const State & s, double dx, double dy, double d)
+  {
+    if (d == 0.0) {return s.variance_x + s.variance_y;}
+    const double ux = dx / d, uy = dy / d;
+    return std::max(0.0, ux * ux * s.variance_x + uy * uy * s.variance_y +
+      2.0 * ux * uy * s.covariance_xy);
+  }
+
+  // 仅在判别时计入两端位置不确定性。标量距离采用一维卡方 95% 参考尺度。
+  static bool inconsistent(const State & a, const State & b, const Range & range)
+  {
+    const double dx = a.x - b.x, dy = a.y - b.y;
+    const double d = std::hypot(dx, dy);
+    const double variance = range.variance + projected_variance(a, dx, dy, d) +
+      projected_variance(b, dx, dy, d);
+    const double error = d - range.distance_m;
+    return error * error > 3.84146 * variance;
+  }
+
+  void classify_ranges(int64_t begin, int64_t end)
+  {
+    diagnostics_.decision = "missing";
+    if (peers_.size() != 2 || !independent_.valid ||
+      rclcpp::Time(independent_.stamp).nanoseconds() != end) {return;}
+    const auto & a = *peers_.begin();
+    const auto & b = *std::next(peers_.begin());
+    // 每窗只判一次，取三边都具备的最新公共测距时刻，不拼接不同时刻的距离。
+    auto cross = cross_ranges_.upper_bound(end);
+    while (cross != cross_ranges_.begin()) {
+      --cross;
+      const auto t = cross->first;
+      if (t <= begin) {break;}
+      const auto ra = a.second.ranges.find(t), rb = b.second.ranges.find(t);
+      if (ra == a.second.ranges.end() || rb == b.second.ranges.end()) {continue;}
+      const auto sa = peer_state(a.second, begin, end, t);
+      const auto sb = peer_state(b.second, begin, end, t);
+      if (!sa || !sb) {continue;}
+      const auto self = aligned(independent_, t);
+      const auto pa = aligned(*sa, t), pb = aligned(*sb, t);
+      diagnostics_.decision_ns = t;
+      const bool cross_bad = inconsistent(pa, pb, *cross->second);
+      const bool bad_a = inconsistent(self, pa, *ra->second);
+      const bool bad_b = inconsistent(self, pb, *rb->second);
+      if (cross_bad && bad_a != bad_b) {
+        diagnostics_.decision = "peer";
+        diagnostics_.candidate = bad_a ? a.first : b.first;
+      } else if (!cross_bad && bad_a && bad_b) {
+        diagnostics_.decision = "self";
+      } else if (!cross_bad && !bad_a && !bad_b) {
+        diagnostics_.decision = "normal";
+      } else {
+        diagnostics_.decision = "ambiguous";
+      }
+      return;
+    }
+  }
+
+  void update_suspect(int64_t begin, int64_t end)
+  {
+    classify_ranges(begin, end);
+    const bool unknown = diagnostics_.decision == "missing" ||
+      diagnostics_.decision == "ambiguous";
+    if (!diagnostics_.candidate.empty()) {
+      if (suspect_ != diagnostics_.candidate) {suspect_windows_ = 0;}
+      suspect_ = diagnostics_.candidate;
+      if (suspect_windows_ < confirm_windows) {++suspect_windows_;}
+      held_once_ = false;
+    } else if (unknown && suspect_windows_ == confirm_windows && !held_once_) {
+      // 已确认的降权最多延续一个不确定窗口；未确认时仍严格要求连续三窗。
+      held_once_ = true;
+    } else {
+      held_once_ = false;
+      suspect_.clear();
+      suspect_windows_ = 0;
+    }
+    diagnostics_.confirmations = suspect_windows_;
+    if (suspect_windows_ == confirm_windows) {diagnostics_.downweighted_peer = suspect_;}
+  }
+
   // 每个邻车只用当前窗内的最新测距，协同后验留在本车，不回写独立 PF。
   void publish_cooperative(int64_t begin, int64_t end, double duration, double accel)
   {
     auto & local = *cooperative_;
+    update_suspect(begin, end);
     std_msgs::msg::UInt64 used;
     for (const auto & item : peers_) {
       const auto & peer = item.second;
@@ -541,35 +767,28 @@ private:
       --range;
       const auto t = range->first;
       if (t <= begin) {continue;}
-      // 取截至本窗末已经收到的最近状态，短时匀速对齐，最多跨一个运动窗。
-      auto state = peer.states.upper_bound(end);
-      if (state == peer.states.begin()) {continue;}
-      --state;
-      const auto & s = *state->second;
-      if (!s.valid || !valid_state(s) || std::abs(t - state->first) > end - begin) {continue;}
-      const double travel = s.speed_mps * ((t - state->first) * 1e-9);
-      const double x = s.x + travel * std::cos(s.yaw);
-      const double y = s.y + travel * std::sin(s.yaw);
+      const auto state = peer_state(peer, begin, end, t);
+      if (!state) {continue;}
+      const auto s = aligned(*state, t);
+      // 仅减弱可疑邻车对本车的约束，保留其 10% 对数似然贡献。
+      const double weight = item.first == diagnostics_.downweighted_peer ? 0.1 : 1.0;
+      diagnostics_.peers.push_back(item.first);
+      diagnostics_.range_ns.push_back(t);
+      diagnostics_.state_offset_ns.push_back(rclcpp::Time(state->stamp).nanoseconds() - t);
+      diagnostics_.weights.push_back(weight);
       const auto & m = *range->second;
       const double elapsed = duration - (end - t) * 1e-9;
       std::vector<double> log_likelihood;
       log_likelihood.reserve(local.particles().size());
       for (auto p : local.particles()) {
         ParticleFilterCore::move_in_window(p, duration, elapsed, duration, accel);
-        const double dx = p.x - x, dy = p.y - y;
+        const double dx = p.x - s.x, dy = p.y - s.y;
         const double d = std::hypot(dx, dy);
-        // 邻车位置协方差投影到视线方向。本车不确定性已由粒子分布表示。
-        // 两点重合时方向未定义，取平面总方差。
-        double projected = s.variance_x + s.variance_y;
-        if (d > 0.0) {
-          const double ux = dx / d, uy = dy / d;
-          projected = ux * ux * s.variance_x + uy * uy * s.variance_y +
-            2.0 * ux * uy * s.covariance_xy;
-        }
-        const double variance = m.variance + std::max(0.0, projected);
+        // 本车位置分布由粒子表示，此处只投影邻车协方差。
+        const double variance = m.variance + projected_variance(s, dx, dy, d);
         const double error = m.distance_m - d;
         // 各粒子的观测方差不同，保留高斯归一化项。
-        log_likelihood.push_back(-0.5 * (error * error / variance + std::log(variance)));
+        log_likelihood.push_back(-0.5 * weight * (error * error / variance + std::log(variance)));
       }
       local.apply_log_likelihood(log_likelihood);
       ++used.data;
@@ -590,7 +809,7 @@ private:
     const auto estimate = filter_.estimate();
     pose_publisher_->publish(make_pose(estimate));
     if (!state_pub_) {return;}
-    State state;
+    auto & state = independent_;
     state.stamp = last_imu_time_;
     state.frame_id = "map";
     state.vehicle_id = vehicle_id_;
@@ -666,7 +885,7 @@ private:
   bool last_zero_{false};
   double window_rate_sigma_{}, gps_threshold_{};
   rclcpp::Subscription<Window>::SharedPtr window_sub_;
-  std::multimap<std::int64_t, std::function<void(ParticleFilterCore &)>> pending_;
+  std::multimap<std::int64_t, Observation> pending_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_sub_;
   double initial_x_{}, initial_y_{}, initial_yaw_{};
   double wheelbase_{}, antenna_offset_{}, imu_bias_{0.1};
@@ -674,7 +893,11 @@ private:
   double command_velocity_gain_{0.2}, steering_{0.0};
   double command_timeout_{0.5}, max_steer_{};
   double sigma_hit_{0.2}, z_hit_{0.9}, z_rand_{0.1}, max_occ_distance_{2.0};
-  bool use_lidar_{false};
+  bool use_lidar_{true};
+  bool shared_view_{false};
+  double camera_x_{}, camera_hfov_{}, map_diagonal_{};
+  std::string camera_frame_;
+  rclcpp::Subscription<Cloud>::SharedPtr cloud_subscription_;
   int beam_step_{8};
   std::uint64_t resample_count_{0};
   std::int64_t reset_stamp_{0};

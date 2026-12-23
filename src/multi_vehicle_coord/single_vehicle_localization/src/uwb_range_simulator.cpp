@@ -73,6 +73,19 @@ private:
     return true;
   }
 
+  // 以有序车对和仿真采样时隙确定随机流，回调换序或其他车对缺帧不改变本次噪声。
+  static double range_noise(const std::string & a, const std::string & b, int64_t t)
+  {
+    const auto slot = static_cast<uint64_t>(t / period);
+    std::vector<uint32_t> key{42u, static_cast<uint32_t>(slot),
+      static_cast<uint32_t>(slot >> 32), static_cast<uint32_t>(a.size())};
+    key.insert(key.end(), a.begin(), a.end());
+    key.insert(key.end(), b.begin(), b.end());
+    std::seed_seq seed(key.begin(), key.end());
+    std::mt19937 rng(seed);
+    return std::normal_distribution<double>{0.0, 1.0}(rng);
+  }
+
   void measure(const std::string & a, const std::string & b)
   {
     const auto & x = tracks_.at(a);
@@ -86,15 +99,13 @@ private:
     m.stamp = rclcpp::Time(t);
     m.vehicle_a = a;
     m.vehicle_b = b;
-    m.distance_m = std::hypot(p.x - q.x, p.y - q.y) + sigma_ * normal_(rng_);
+    m.distance_m = std::hypot(p.x - q.x, p.y - q.y) + sigma_ * range_noise(a, b, t);
     m.variance = sigma_ * sigma_;
     m.valid = std::isfinite(m.distance_m) && m.distance_m > 0.0;
     pub_->publish(m);
   }
 
   double sigma_;
-  std::mt19937 rng_{42};
-  std::normal_distribution<double> normal_{0.0, 1.0};
   std::map<std::string, Track> tracks_;
   std::map<std::pair<std::string, std::string>, int64_t> last_;
   std::vector<rclcpp::Subscription<Odom>::SharedPtr> subs_;

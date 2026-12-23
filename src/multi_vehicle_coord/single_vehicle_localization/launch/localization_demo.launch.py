@@ -18,13 +18,17 @@ def generate_launch_description():
     localization_yaml = localization_share + '/config/localization.yaml'
 
     arguments = [
+        launch.actions.SetEnvironmentVariable(
+            'FASTRTPS_DEFAULT_PROFILES_FILE', launch.substitutions.EnvironmentVariable(
+                'FASTRTPS_DEFAULT_PROFILES_FILE',
+                default_value=localization_share + '/config/depth_transport.xml')),
         launch.actions.DeclareLaunchArgument(
             'world', default_value=vehicle_share + '/world/test_field.world'),
         launch.actions.DeclareLaunchArgument(
             'gps_noise_stddev', default_value='2.0',
             choices=['0.0', '0.5', '2.0', '5.0']),
         launch.actions.DeclareLaunchArgument(
-            'use_lidar', default_value='false', choices=['true', 'false']),
+            'use_lidar', default_value='true', choices=['true', 'false']),
         launch.actions.DeclareLaunchArgument(
             'gui', default_value='true', choices=['true', 'false']),
         launch.actions.DeclareLaunchArgument(

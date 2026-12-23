@@ -5,10 +5,10 @@ from pathlib import Path
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -21,14 +21,22 @@ STARTS = [('veh1', -7.0, -5.0, 0.0),
 
 
 def generate_launch_description():
+    return build_fleet(STARTS)
+
+
+def build_fleet(starts, gps_default='2.0', gps_output='gps/local_pose'):
+    # 仅区域退化工况将转换结果先送至仿真辅助节点，普通入口继续直连 PF。
+    gps_remaps = [] if gps_output == 'gps/local_pose' else [('gps/local_pose', gps_output)]
     package = 'single_vehicle_localization'
     local = Path(get_package_share_directory(package))
     vehicle = Path(get_package_share_directory('veh_model_description'))
     params = yaml.safe_load((local / 'config/localization.yaml').read_text(encoding='utf-8'))
     grid = yaml.safe_load((vehicle / 'maps/test_field.yaml').read_text(encoding='utf-8'))
     noise = LaunchConfiguration('gps_noise_stddev')
-    ids = [name for name, *_ in STARTS]
+    ids = [name for name, *_ in starts]
     actions = [
+        SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE', EnvironmentVariable(
+            'FASTRTPS_DEFAULT_PROFILES_FILE', default_value=str(local / 'config/depth_transport.xml'))),
         DeclareLaunchArgument('simulate_uwb', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('range_stddev_m', default_value='0.10'),
         Node(package=package, executable='uwb_range_simulator',
@@ -37,8 +45,8 @@ def generate_launch_description():
                           'range_stddev_m': ParameterValue(
                               LaunchConfiguration('range_stddev_m'), value_type=float)}]),
         DeclareLaunchArgument('gui', default_value='false', choices=['true', 'false']),
-        DeclareLaunchArgument('use_lidar', default_value='false', choices=['true', 'false']),
-        DeclareLaunchArgument('gps_noise_stddev', default_value='2.0',
+        DeclareLaunchArgument('use_lidar', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('gps_noise_stddev', default_value=gps_default,
                               choices=['0.0', '0.5', '2.0', '5.0']),
         Node(package=package, executable='known_map_publisher', parameters=[{
             'use_sim_time': True,
@@ -50,7 +58,7 @@ def generate_launch_description():
         }]),
     ]
 
-    for index, (name, x, y, yaw) in enumerate(STARTS):
+    for index, (name, x, y, yaw) in enumerate(starts):
         # 单车 YAML 的节点选择器不匹配带命名空间的节点，逐车复制参数。
         gps = dict(params['gps_to_local']['ros__parameters'])
         gps.update(use_sim_time=True, gps_noise_stddev=ParameterValue(noise, value_type=float))
@@ -79,7 +87,7 @@ def generate_launch_description():
                  namespace=name, name='map_to_odom', parameters=[{'use_sim_time': True}],
                  arguments=['--frame-id', 'map', '--child-frame-id', name + '/odom']),
             Node(package=package, executable='gps_to_local', namespace=name,
-                 parameters=[gps], output='screen'),
+                 parameters=[gps], remappings=gps_remaps, output='screen'),
             Node(package=package, executable='particle_filter_node', namespace=name,
                  parameters=[pf], output='screen'),
         ]))

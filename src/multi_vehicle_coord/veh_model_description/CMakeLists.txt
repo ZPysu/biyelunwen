@@ -28,7 +28,7 @@ find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/EncoderCounts.msg" "msg/EncoderWindow.msg" "msg/MotionWindow.msg"
-  "msg/IndependentState.msg" "msg/UwbRange.msg"
+  "msg/IndependentState.msg" "msg/UwbRange.msg" "msg/PfWindowDiagnostics.msg"
   DEPENDENCIES builtin_interfaces)
 ament_export_dependencies(rosidl_default_runtime)
 rosidl_get_typesupport_target(encoder_types ${PROJECT_NAME} rosidl_typesupport_cpp)

@@ -21,7 +21,10 @@ particle_filter_node:
     process_steer_stddev: 0.02
     command_velocity_gain: 0.2
     command_timeout: 0.5
-    use_lidar: false
+    use_lidar: true
+    # 当前车前视水平光轴，安装位置及水平视场来自车辆 Xacro。
+    camera_x: 0.52
+    camera_hfov: 1.5009831567
     beam_step: 8
     sigma_hit: 0.20
     z_hit: 0.90

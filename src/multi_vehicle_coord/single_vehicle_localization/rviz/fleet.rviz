@@ -1,0 +1,35 @@
+Panels: []
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: map
+    Background Color: 230; 235; 240
+    Frame Rate: 20
+  Displays:
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Occupied cells
+      Enabled: true
+      Topic:
+        Value: /fleet_map
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Fleet
+      Enabled: true
+      Topic:
+        Value: /fleet_view
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Top
+      Angle: 0
+      Scale: 57
+      X: -1.5
+      Y: 1.4
+Window Geometry:
+  Width: 1160
+  Height: 810
+  X: 30
+  Y: 40
